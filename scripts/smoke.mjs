@@ -50,7 +50,8 @@ for (const c of [host, pal]) {
     await c.until((r) => r.takes[c.youId]?.[line.id]);
     c.act({ type: "nextLine" });
   }
-  c.act({ type: "finishRecording" });
+  // Moving on from the last line finishes the Player; Done is the other way to finish.
+  await c.until((r) => r.done[c.youId] || r.phase !== "record");
 }
 await screen.until((r) => r.phase === "watch");
 const takeCount = Object.values(screen.state.takes).flatMap(Object.values).length;

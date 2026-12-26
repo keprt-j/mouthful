@@ -12,6 +12,8 @@ export interface Role {
   id: string;
   name: string;
   color: string;
+  /** Small image grabbed from a video frame, as a data URL. */
+  portrait?: string;
 }
 
 export interface Line {

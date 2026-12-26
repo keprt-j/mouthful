@@ -106,6 +106,7 @@ export function apply(room: Room, actorId: string, action: Action): Result {
   switch (action.type) {
     case "join": {
       if (room.players.some((p) => p.id === action.playerId)) return { ok: true, room };
+      if (room.phase !== "lobby") return fail("This Room is in the middle of a Round.");
       if (room.players.length >= MAX_PLAYERS) return fail("This Room is full.");
       const player: Player = { id: action.playerId, name: action.name, isHost: false, cheers: 0 };
       return { ok: true, room: { ...room, players: [...room.players, player] } };
@@ -138,6 +139,7 @@ export function apply(room: Room, actorId: string, action: Action): Result {
       const denied = hostOnly();
       if (denied) return denied;
       if (room.phase !== "lobby") return fail("Finish the current Round first.");
+      if (!isValidClip(action.clip)) return fail("That Clip is missing Roles or lines.");
       return {
         ok: true,
         room: {
@@ -149,8 +151,12 @@ export function apply(room: Room, actorId: string, action: Action): Result {
       };
     }
 
-    case "setRecordingMode":
-      return hostOnly() ?? { ok: true, room: { ...room, recordingMode: action.mode } };
+    case "setRecordingMode": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "lobby" && room.phase !== "assign") return fail("Recording Mode can only change before recording.");
+      return { ok: true, room: { ...room, recordingMode: action.mode } };
+    }
 
     case "assignRole": {
       const denied = hostOnly();
@@ -207,8 +213,13 @@ export function apply(room: Room, actorId: string, action: Action): Result {
       if (room.recordingMode === "inTurns") {
         return { ok: true, room: beginWatchIfReady({ ...room, turnCursor: room.turnCursor + 1 }) };
       }
-      const next = { ...room, lineCursor: { ...room.lineCursor, [actorId]: (room.lineCursor[actorId] ?? 0) + 1 } };
-      return { ok: true, room: next };
+      const cursor = (room.lineCursor[actorId] ?? 0) + 1;
+      const advanced = { ...room, lineCursor: { ...room.lineCursor, [actorId]: cursor } };
+      // Moving past the last line finishes this Player's recording.
+      if (cursor >= linesFor(room, actorId).length) {
+        return { ok: true, room: beginWatchIfReady({ ...advanced, done: { ...room.done, [actorId]: true } }) };
+      }
+      return { ok: true, room: advanced };
     }
 
     case "finishRecording": {
@@ -264,6 +275,13 @@ export function apply(room: Room, actorId: string, action: Action): Result {
   }
 }
 
-export function hostOf(room: Room): Player | undefined {
-  return host(room);
+/** A Clip needs at least one Role, and every line must belong to a Role with a valid time range. */
+export function isValidClip(clip: Clip | null | undefined): clip is Clip {
+  if (!clip || !Array.isArray(clip.roles) || !Array.isArray(clip.lines)) return false;
+  if (clip.roles.length === 0 || clip.roles.length > 8 || clip.lines.length === 0) return false;
+  if (typeof clip.videoUrl !== "string" || typeof clip.durationMs !== "number") return false;
+  const roleIds = new Set(clip.roles.map((r) => r.id));
+  return clip.lines.every(
+    (l) => roleIds.has(l.roleId) && Number.isFinite(l.startMs) && Number.isFinite(l.endMs) && l.endMs > l.startMs,
+  );
 }

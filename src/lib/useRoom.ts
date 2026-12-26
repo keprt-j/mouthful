@@ -30,7 +30,12 @@ export function useRoom(hello: Hello | null): RoomConnection {
     wsRef.current = ws;
     ws.onopen = () => ws.send(helloKey);
     ws.onmessage = (e) => {
-      const msg = JSON.parse(e.data);
+      let msg;
+      try {
+        msg = JSON.parse(e.data);
+      } catch {
+        return;
+      }
       if (msg.type === "state") {
         setRoom(msg.room);
         setYouId(msg.youId);

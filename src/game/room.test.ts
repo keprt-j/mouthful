@@ -77,6 +77,22 @@ describe("Picking a Clip and assigning Roles", () => {
     ).toMatch(/Host/);
   });
 
+  test("a Clip with no lines is rejected", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    const empty = { ...testClip, lines: [] };
+    expect(expectError(room, "h", { type: "pickClip", clip: empty })).toMatch(/missing/);
+  });
+
+  test("Recording Mode cannot change once recording starts", () => {
+    const room = run(assignedRoom(), "h", { type: "startRecording" });
+    expect(expectError(room, "h", { type: "setRecordingMode", mode: "inTurns" })).toMatch(/before recording/);
+  });
+
+  test("Players cannot join in the middle of a Round", () => {
+    const room = run(assignedRoom(), "h", { type: "startRecording" });
+    expect(expectError(room, "late", { type: "join", playerId: "late", name: "Late" })).toMatch(/middle/);
+  });
+
   test("recording cannot start if no Role is assigned", () => {
     let room = assignedRoom();
     room = run(
@@ -138,6 +154,12 @@ describe("Together mode recording", () => {
     expect(room.phase).toBe("record");
     room = run(room, "p", take("l2"), { type: "nextLine" }, take("l4"), { type: "finishRecording" });
     expect(room.phase).toBe("watch");
+  });
+
+  test("moving on from the last line finishes that Player's recording", () => {
+    let room = recordingRoom();
+    room = run(room, "h", take("l1"), { type: "nextLine" }, take("l3"), { type: "nextLine" });
+    expect(room.done.h).toBe(true);
   });
 
   test("a Player with no assigned lines is Done from the start", () => {

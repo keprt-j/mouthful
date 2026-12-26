@@ -91,45 +91,42 @@ function MicCheck({
   setStream: (s: MediaStream) => void;
   onDone: (ms: number) => void;
 }) {
-  const [status, setStatus] = useState("We need your microphone to record your lines.");
-  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("Turn your volume up. Three beeps will play so we can measure your microphone delay.");
+  const [measured, setMeasured] = useState<number | null>(null);
+  const ran = useRef(false);
 
-  async function run() {
-    setBusy(true);
-    try {
-      const mic = stream ?? (await openMic());
-      setStream(mic);
-      setStatus("Turn your volume up. Three beeps are about to play…");
-      const ms = await measureMicDelay(mic);
-      setStatus(`Your microphone delay is about ${ms} ms.`);
-      onDone(ms);
-    } catch {
-      setStatus("Couldn't use the microphone. Allow mic access and try again.");
-    }
-    setBusy(false);
-  }
+  // The beep test runs automatically once the Player view opens.
+  useEffect(() => {
+    if (ran.current) return;
+    ran.current = true;
+    (async () => {
+      try {
+        const mic = stream ?? (await openMic());
+        setStream(mic);
+        const ms = await measureMicDelay(mic);
+        setMeasured(ms);
+        setStatus(`Your microphone delay is about ${ms} ms. Adjust it if lines land late or early.`);
+      } catch {
+        setStatus("Couldn't use the microphone. Allow mic access, then reload this page.");
+      }
+    })();
+  }, [stream, setStream]);
 
   return (
     <section className="panel flex flex-col gap-4 p-6 text-center">
       <h2 className="text-xl font-bold">Microphone check</h2>
       <p className="text-[var(--muted)]">{status}</p>
-      <button className="btn btn-primary" onClick={run} disabled={busy}>
-        {busy ? "Listening…" : "Start mic check"}
-      </button>
-      <button
-        className="btn"
-        disabled={busy}
-        onClick={async () => {
-          try {
-            setStream(stream ?? (await openMic()));
-            onDone(0);
-          } catch {
-            setStatus("Couldn't use the microphone. Allow mic access and try again.");
-          }
-        }}
-      >
-        Skip for now
-      </button>
+      {measured !== null && (
+        <>
+          <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+            {measured} ms
+            <input type="range" min={0} max={600} value={measured} onChange={(e) => setMeasured(Number(e.target.value))} className="flex-1" />
+          </label>
+          <button className="btn btn-primary" onClick={() => onDone(measured)}>
+            Continue
+          </button>
+        </>
+      )}
     </section>
   );
 }
@@ -287,11 +284,13 @@ function RecordView({
     const id = setInterval(() => {
       const ms = v.currentTime * 1000;
       setNowMs(ms);
-      const inLine = clip.lines.some((l) => room.assignments[l.roleId] != null && ms >= l.startMs && ms <= l.endMs);
-      v.volume = inLine && !guide ? 0 : guide ? 0.25 : 1;
+      // Mute only this Player's own lines; other Roles keep playing so they can react to them.
+      const myIds = new Set(mine.map((l) => l.id));
+      const inOwnLine = clip.lines.some((l) => myIds.has(l.id) && ms >= l.startMs && ms <= l.endMs);
+      v.volume = inOwnLine && !guide ? 0 : guide ? 0.25 : 1;
     }, 50);
     return () => clearInterval(id);
-  }, [clip, room.assignments, guide]);
+  }, [clip, mine, guide]);
 
   function seekToLine() {
     const v = videoRef.current;
@@ -339,11 +338,9 @@ function RecordView({
   }
 
   if (!line) {
-    const turn = room.clip!.lines.length;
-    void turn;
     return (
       <section className="panel p-5 text-center">
-        <h2 className="text-lg font-bold">Waiting for your turn…</h2>
+        <h2 className="text-lg font-bold">{room.recordingMode === "inTurns" ? "Waiting for your turn…" : "Finishing up…"}</h2>
         <ProgressList room={room} />
       </section>
     );
@@ -465,6 +462,9 @@ function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip:
   const [lines, setLines] = useState<Clip["lines"]>([]);
   const [markStart, setMarkStart] = useState<number | null>(null);
   const [stem, setStem] = useState<File | null>(null);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState<number | null>(null);
+  const [portraits, setPortraits] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const COLORS = ["#f59e0b", "#38bdf8", "#f472b6", "#a3e635", "#c084fc", "#fb7185", "#2dd4bf", "#facc15"];
@@ -496,7 +496,24 @@ function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip:
     canvas.width = 160;
     canvas.height = 90;
     canvas.getContext("2d")!.drawImage(v, 0, 0, 160, 90);
-    canvas.toBlob((b) => b && upload(b, `${roleId}.webp`), "image/webp", 0.85);
+    setPortraits((p) => ({ ...p, [roleId]: canvas.toDataURL("image/webp", 0.85) }));
+  }
+
+  /** Preview the marked lines: play the video, muting the original under each line. */
+  function testPlay() {
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = trimStart / 1000;
+    v.play();
+    const id = setInterval(() => {
+      const ms = v.currentTime * 1000;
+      const inLine = lines.some((l) => ms >= l.startMs && ms <= l.endMs);
+      v.volume = stem ? 0 : inLine ? 0 : 1;
+      if (v.paused || (trimEnd !== null && ms >= trimEnd)) {
+        v.pause();
+        clearInterval(id);
+      }
+    }, 50);
   }
 
   async function upload(blob: Blob, name: string): Promise<string> {
@@ -518,8 +535,8 @@ function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip:
         durationMs,
         videoUrl,
         backing,
-        roles,
-        lines: lines.filter((l) => l.text.trim() || true),
+        roles: roles.map((r) => ({ ...r, portrait: portraits[r.id] })),
+        lines: lines.filter((l) => l.startMs >= trimStart && (trimEnd === null || l.endMs <= trimEnd)),
         roomOnly: true,
       });
     } catch {
@@ -554,6 +571,22 @@ function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip:
             }}
           />
           <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-[var(--muted)]">Trim</span>
+            <button
+              className="btn"
+              onClick={() => setTrimStart(Math.round((videoRef.current?.currentTime ?? 0) * 1000))}
+            >
+              Start: {(trimStart / 1000).toFixed(1)} s
+            </button>
+            <button
+              className="btn"
+              onClick={() => setTrimEnd(Math.round((videoRef.current?.currentTime ?? 0) * 1000))}
+            >
+              End: {trimEnd === null ? "end of Clip" : `${(trimEnd / 1000).toFixed(1)} s`}
+            </button>
+            <span className="text-xs text-[var(--muted)]">Tap at the current playback position. Lines outside the trim are dropped.</span>
+          </div>
           <label className="btn">
             Import SRT or VTT subtitles
             <input type="file" accept=".srt,.vtt" hidden onChange={(e) => e.target.files?.[0] && importSubs(e.target.files[0])} />
@@ -567,7 +600,7 @@ function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip:
                   onChange={(e) => setRoles(roles.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
                 />
                 <button className="btn" onClick={() => grabPortrait(r.id)} title="Grab a portrait from the current frame">
-                  📷
+                  {portraits[r.id] ? <img src={portraits[r.id]} alt="" className="h-6 w-10 rounded object-cover" /> : "📷"}
                 </button>
               </div>
             ))}
@@ -612,6 +645,9 @@ function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip:
               </li>
             ))}
           </ul>
+          <button className="btn" onClick={testPlay} disabled={!lines.length}>
+            ▶ Test-play the Clip
+          </button>
           <label className="btn">
             {stem ? `Music track: ${stem.name}` : "Optional: upload a music-only track"}
             <input type="file" accept="audio/*" hidden onChange={(e) => setStem(e.target.files?.[0] ?? null)} />
