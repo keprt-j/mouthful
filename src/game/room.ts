@@ -1,0 +1,269 @@
+import type { Action, Clip, Line, Player, Result, Room, Take } from "./types";
+
+export const MAX_PLAYERS = 8;
+
+export function createRoom(code: string, host: { id: string; name: string }): Room {
+  return {
+    code,
+    phase: "lobby",
+    players: [{ id: host.id, name: host.name, isHost: true, cheers: 0 }],
+    recordingMode: "together",
+    clip: null,
+    suggestions: [],
+    assignments: {},
+    takes: {},
+    lineCursor: {},
+    done: {},
+    turnCursor: 0,
+    cheers: {},
+    lastDubClipId: null,
+    lastDub: null,
+    closed: null,
+  };
+}
+
+const byStory = (a: Line, b: Line) => a.startMs - b.startMs;
+
+/** Lines of the Roles assigned to this Player, in story order. */
+export function linesFor(room: Room, playerId: string): Line[] {
+  if (!room.clip) return [];
+  const roleIds = new Set(
+    Object.entries(room.assignments)
+      .filter(([, holder]) => holder === playerId)
+      .map(([roleId]) => roleId),
+  );
+  return room.clip.lines.filter((l) => roleIds.has(l.roleId)).sort(byStory);
+}
+
+/** Lines whose Role is assigned to someone, in story order. */
+export function assignedLines(room: Room): Line[] {
+  if (!room.clip) return [];
+  return room.clip.lines.filter((l) => room.assignments[l.roleId] != null).sort(byStory);
+}
+
+/** The line this Player may record right now, or null if it isn't their turn. */
+export function currentLine(room: Room, playerId: string): Line | null {
+  if (room.phase !== "record") return null;
+  if (room.recordingMode === "inTurns") {
+    const line = assignedLines(room)[room.turnCursor];
+    return line && room.assignments[line.roleId] === playerId ? line : null;
+  }
+  if (room.done[playerId]) return null;
+  return linesFor(room, playerId)[room.lineCursor[playerId] ?? 0] ?? null;
+}
+
+/** Every Take recorded this Round. */
+export function allTakes(room: Room): Take[] {
+  return Object.values(room.takes).flatMap((byLine) => Object.values(byLine));
+}
+
+/** Spread Roles across Players in order, one Player per Role, cycling. */
+export function autoAssignments(clip: Clip, players: Player[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  clip.roles.forEach((role, i) => {
+    out[role.id] = players.length ? players[i % players.length].id : null;
+  });
+  return out;
+}
+
+function host(room: Room): Player | undefined {
+  return room.players.find((p) => p.isHost);
+}
+
+function fail(error: string): Result {
+  return { ok: false, error };
+}
+
+function toLobby(room: Room): Room {
+  return {
+    ...room,
+    phase: "lobby",
+    clip: null,
+    suggestions: [],
+    assignments: {},
+    takes: {},
+    lineCursor: {},
+    done: {},
+    turnCursor: 0,
+    cheers: {},
+  };
+}
+
+function beginWatchIfReady(room: Room): Room {
+  if (room.recordingMode === "inTurns") {
+    return room.turnCursor >= assignedLines(room).length ? { ...room, phase: "watch" } : room;
+  }
+  const recorders = room.players.filter((p) => linesFor(room, p.id).length > 0);
+  return recorders.every((p) => room.done[p.id]) ? { ...room, phase: "watch" } : room;
+}
+
+export function apply(room: Room, actorId: string, action: Action): Result {
+  if (room.phase === "closed") return fail("This Room is closed.");
+  const actor = room.players.find((p) => p.id === actorId);
+  const isHost = actor?.isHost ?? false;
+  const hostOnly = () => (isHost ? null : fail("Only the Host can do that."));
+
+  switch (action.type) {
+    case "join": {
+      if (room.players.some((p) => p.id === action.playerId)) return { ok: true, room };
+      if (room.players.length >= MAX_PLAYERS) return fail("This Room is full.");
+      const player: Player = { id: action.playerId, name: action.name, isHost: false, cheers: 0 };
+      return { ok: true, room: { ...room, players: [...room.players, player] } };
+    }
+
+    case "leave": {
+      const leaver = room.players.find((p) => p.id === action.playerId);
+      if (!leaver) return { ok: true, room };
+      return {
+        ok: true,
+        room: {
+          ...room,
+          phase: "closed",
+          players: room.players.filter((p) => p.id !== action.playerId),
+          closed: { reason: "playerLeft", leftPlayerName: leaver.name },
+        },
+      };
+    }
+
+    case "closeRoom":
+      return hostOnly() ?? { ok: true, room: { ...room, phase: "closed", closed: { reason: "hostClosed" } } };
+
+    case "suggestClip": {
+      if (!actor) return fail("Join the Room first.");
+      const suggestions = room.suggestions.filter((s) => s.playerId !== actorId);
+      return { ok: true, room: { ...room, suggestions: [...suggestions, { playerId: actorId, clipId: action.clipId }] } };
+    }
+
+    case "pickClip": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "lobby") return fail("Finish the current Round first.");
+      return {
+        ok: true,
+        room: {
+          ...toLobby(room),
+          phase: "assign",
+          clip: action.clip,
+          assignments: autoAssignments(action.clip, room.players),
+        },
+      };
+    }
+
+    case "setRecordingMode":
+      return hostOnly() ?? { ok: true, room: { ...room, recordingMode: action.mode } };
+
+    case "assignRole": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "assign" || !room.clip) return fail("Roles can only change before recording.");
+      if (!room.clip.roles.some((r) => r.id === action.roleId)) return fail("No such Role.");
+      if (action.playerId && !room.players.some((p) => p.id === action.playerId)) return fail("No such Player.");
+      return { ok: true, room: { ...room, assignments: { ...room.assignments, [action.roleId]: action.playerId } } };
+    }
+
+    case "autoAssign": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "assign" || !room.clip) return fail("Roles can only change before recording.");
+      return { ok: true, room: { ...room, assignments: autoAssignments(room.clip, room.players) } };
+    }
+
+    case "startRecording": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "assign") return fail("Pick a Clip first.");
+      if (assignedLines(room).length === 0) return fail("Assign at least one Role.");
+      const takes: Room["takes"] = {};
+      const lineCursor: Room["lineCursor"] = {};
+      const done: Room["done"] = {};
+      for (const p of room.players) {
+        takes[p.id] = {};
+        lineCursor[p.id] = 0;
+        done[p.id] = linesFor(room, p.id).length === 0;
+      }
+      return { ok: true, room: { ...room, phase: "record", takes, lineCursor, done, turnCursor: 0, cheers: {} } };
+    }
+
+    case "submitTake": {
+      const line = currentLine(room, actorId);
+      if (!line || line.id !== action.lineId) return fail("You can only record your Current Line.");
+      const take: Take = { lineId: line.id, playerId: actorId, url: action.url, delayMs: action.delayMs };
+      const mine = { ...(room.takes[actorId] ?? {}), [line.id]: take };
+      return { ok: true, room: { ...room, takes: { ...room.takes, [actorId]: mine } } };
+    }
+
+    case "redoLine": {
+      const line = currentLine(room, actorId);
+      if (!line) return fail("It's not your turn.");
+      const mine = { ...(room.takes[actorId] ?? {}) };
+      delete mine[line.id];
+      return { ok: true, room: { ...room, takes: { ...room.takes, [actorId]: mine } } };
+    }
+
+    case "nextLine": {
+      const line = currentLine(room, actorId);
+      if (!line) return fail("It's not your turn.");
+      if (!room.takes[actorId]?.[line.id]) return fail("Record this line first.");
+      if (room.recordingMode === "inTurns") {
+        return { ok: true, room: beginWatchIfReady({ ...room, turnCursor: room.turnCursor + 1 }) };
+      }
+      const next = { ...room, lineCursor: { ...room.lineCursor, [actorId]: (room.lineCursor[actorId] ?? 0) + 1 } };
+      return { ok: true, room: next };
+    }
+
+    case "finishRecording": {
+      if (room.phase !== "record" || room.recordingMode !== "together") return fail("Nothing to finish.");
+      const mine = linesFor(room, actorId);
+      if (!mine.every((l) => room.takes[actorId]?.[l.id])) return fail("Record every line before pressing Done.");
+      return { ok: true, room: beginWatchIfReady({ ...room, done: { ...room.done, [actorId]: true } }) };
+    }
+
+    case "dubEnded": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "watch") return fail("No Dub is playing.");
+      return { ok: true, room: { ...room, phase: "cheer" } };
+    }
+
+    case "cheer": {
+      if (!actor) return fail("Join the Room first.");
+      if (room.phase !== "watch" && room.phase !== "cheer") return fail("Cheers happen during the Dub.");
+      if (action.targetId === actorId) return fail("You can't Cheer yourself.");
+      if (!room.players.some((p) => p.id === action.targetId)) return fail("No such Player.");
+      if (room.cheers[actorId]) return fail("You already Cheered this Round.");
+      return {
+        ok: true,
+        room: {
+          ...room,
+          cheers: { ...room.cheers, [actorId]: action.targetId },
+          players: room.players.map((p) => (p.id === action.targetId ? { ...p, cheers: p.cheers + 1 } : p)),
+        },
+      };
+    }
+
+    case "endCheer": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "cheer") return fail("The cheer phase hasn't started.");
+      return {
+        ok: true,
+        room: {
+          ...toLobby(room),
+          lastDubClipId: room.clip?.id ?? null,
+          lastDub: room.clip ? { clip: room.clip, assignments: room.assignments, takes: allTakes(room) } : room.lastDub,
+        },
+      };
+    }
+
+    case "cancelDub": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase === "lobby") return fail("Nothing to cancel.");
+      return { ok: true, room: toLobby(room) };
+    }
+  }
+}
+
+export function hostOf(room: Room): Player | undefined {
+  return host(room);
+}

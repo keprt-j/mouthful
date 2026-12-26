@@ -1,0 +1,86 @@
+{
+  "id": "robot-performance-review",
+  "title": "Robot Performance Review",
+  "durationMs": 37000,
+  "videoUrl": "/clips/robot-performance-review/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Unit 7",
+      "color": "#a3e635"
+    },
+    {
+      "id": "r2",
+      "name": "Manager",
+      "color": "#f59e0b"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r2",
+      "startMs": 1200,
+      "endMs": 5428,
+      "text": "Unit Seven, please sit. Or stand. Whatever robots do."
+    },
+    {
+      "id": "l2",
+      "roleId": "r1",
+      "startMs": 6128,
+      "endMs": 9079,
+      "text": "I am standing. I am always standing."
+    },
+    {
+      "id": "l3",
+      "roleId": "r2",
+      "startMs": 9779,
+      "endMs": 13439,
+      "text": "Right. Your numbers are great, but the team says you're cold."
+    },
+    {
+      "id": "l4",
+      "roleId": "r1",
+      "startMs": 14139,
+      "endMs": 18331,
+      "text": "My cooling fan is set to maximum. This is a compliment."
+    },
+    {
+      "id": "l5",
+      "roleId": "r2",
+      "startMs": 19031,
+      "endMs": 20541,
+      "text": "They mean emotionally cold."
+    },
+    {
+      "id": "l6",
+      "roleId": "r1",
+      "startMs": 21241,
+      "endMs": 24249,
+      "text": "Understood. Activating warm mode."
+    },
+    {
+      "id": "l7",
+      "roleId": "r2",
+      "startMs": 24949,
+      "endMs": 26553,
+      "text": "Why are your eyes glowing red?"
+    },
+    {
+      "id": "l8",
+      "roleId": "r1",
+      "startMs": 27253,
+      "endMs": 32154,
+      "text": "Warm mode. Would you like a hug? My arms can lift a car."
+    },
+    {
+      "id": "l9",
+      "roleId": "r2",
+      "startMs": 32854,
+      "endMs": 34831,
+      "text": "Let's revisit this next quarter."
+    }
+  ]
+}

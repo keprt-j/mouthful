@@ -1,0 +1,69 @@
+import type { Line, Role } from "./types";
+
+export interface Cue {
+  startMs: number;
+  endMs: number;
+  speaker: string | null;
+  text: string;
+}
+
+const TIME = /(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})/;
+
+function parseTime(raw: string): number | null {
+  const m = TIME.exec(raw.trim());
+  if (!m) return null;
+  const [, h, min, s, ms] = m;
+  return ((Number(h ?? 0) * 60 + Number(min)) * 60 + Number(s)) * 1000 + Number(ms);
+}
+
+/** Parse SRT or WebVTT. `<v Name>` voice tags and a leading "Name:" both set the speaker. */
+export function parseSubtitles(input: string): Cue[] {
+  const blocks = input.replace(/^\uFEFF/, "").replace(/\r/g, "").split(/\n{2,}/);
+  const cues: Cue[] = [];
+  for (const block of blocks) {
+    const rows = block.split("\n").filter((r) => r.trim() !== "");
+    const timeRow = rows.findIndex((r) => r.includes("-->"));
+    if (timeRow === -1) continue;
+    const [from, to] = rows[timeRow].split("-->");
+    const startMs = parseTime(from);
+    const endMs = parseTime(to.split(" ")[1] ?? to);
+    if (startMs === null || endMs === null || endMs <= startMs) continue;
+
+    let text = rows.slice(timeRow + 1).join(" ").trim();
+    let speaker: string | null = null;
+    const voice = /^<v(?:\.[^\s>]+)*\s+([^>]+)>/.exec(text);
+    if (voice) {
+      speaker = voice[1].trim();
+    } else {
+      const named = /^([A-Z][\w .'-]{0,30}):\s+/.exec(text);
+      if (named) speaker = named[1].trim();
+    }
+    text = text.replace(/<[^>]+>/g, "").replace(/^[A-Z][\w .'-]{0,30}:\s+/, "").trim();
+    if (text) cues.push({ startMs, endMs, speaker, text });
+  }
+  return cues.sort((a, b) => a.startMs - b.startMs);
+}
+
+const COLORS = ["#f59e0b", "#38bdf8", "#f472b6", "#a3e635", "#c084fc", "#fb7185", "#2dd4bf", "#facc15"];
+
+/** Turn cues into Roles and Lines. Cues without a speaker share one Role. */
+export function cuesToClipParts(cues: Cue[]): { roles: Role[]; lines: Line[] } {
+  const names: string[] = [];
+  for (const cue of cues) {
+    const name = cue.speaker ?? "Speaker";
+    if (!names.includes(name)) names.push(name);
+  }
+  const roles = names.slice(0, 8).map((name, i) => ({ id: `r${i + 1}`, name, color: COLORS[i] }));
+  const roleId = (speaker: string | null) => {
+    const i = Math.min(names.indexOf(speaker ?? "Speaker"), 7);
+    return roles[i].id;
+  };
+  const lines = cues.map((cue, i) => ({
+    id: `l${i + 1}`,
+    roleId: roleId(cue.speaker),
+    startMs: cue.startMs,
+    endMs: cue.endMs,
+    text: cue.text,
+  }));
+  return { roles, lines };
+}

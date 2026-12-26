@@ -1,0 +1,242 @@
+import { describe, expect, test } from "vitest";
+import { apply, createRoom, linesFor, currentLine } from "./room";
+import { testClip } from "./fixtures";
+import type { Action, Room } from "./types";
+
+function run(room: Room, actorId: string, ...actions: Action[]): Room {
+  for (const action of actions) {
+    const result = apply(room, actorId, action);
+    if (!result.ok) throw new Error(`${action.type}: ${result.error}`);
+    room = result.room;
+  }
+  return room;
+}
+
+function expectError(room: Room, actorId: string, action: Action): string {
+  const result = apply(room, actorId, action);
+  if (result.ok) throw new Error(`${action.type} unexpectedly succeeded`);
+  return result.error;
+}
+
+/** Host h + Player p, Clip picked, Roles auto-assigned (h: Ada, p: Bo). */
+function assignedRoom(): Room {
+  let room = createRoom("WXYZ", { id: "h", name: "Host" });
+  room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+  room = run(room, "h", { type: "pickClip", clip: testClip });
+  return room;
+}
+
+function take(lineId: string): Action {
+  return { type: "submitTake", lineId, url: `/takes/${lineId}`, delayMs: 40 };
+}
+
+describe("Room", () => {
+  test("the creator is the Host and the Room starts in the lobby", () => {
+    const room = createRoom("WXYZ", { id: "h", name: "Host" });
+    expect(room.phase).toBe("lobby");
+    expect(room.players).toEqual([{ id: "h", name: "Host", isHost: true, cheers: 0 }]);
+    expect(room.recordingMode).toBe("together");
+  });
+
+  test("a ninth Player cannot join", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    for (let i = 1; i < 8; i++) {
+      room = run(room, `p${i}`, { type: "join", playerId: `p${i}`, name: `P${i}` });
+    }
+    expect(expectError(room, "p9", { type: "join", playerId: "p9", name: "P9" })).toMatch(/full/);
+  });
+
+  test("when any Player leaves, the Room closes and names who left", () => {
+    const room = run(assignedRoom(), "p", { type: "leave", playerId: "p" });
+    expect(room.phase).toBe("closed");
+    expect(room.closed).toEqual({ reason: "playerLeft", leftPlayerName: "Pal" });
+  });
+});
+
+describe("Picking a Clip and assigning Roles", () => {
+  test("only the Host can pick a Clip", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    expect(expectError(room, "p", { type: "pickClip", clip: testClip })).toMatch(/Host/);
+  });
+
+  test("picking a Clip auto-assigns Roles evenly and moves to assign", () => {
+    const room = assignedRoom();
+    expect(room.phase).toBe("assign");
+    expect(room.assignments).toEqual({ a: "h", b: "p" });
+  });
+
+  test("the Host can leave a Role unassigned", () => {
+    const room = run(assignedRoom(), "h", { type: "assignRole", roleId: "b", playerId: null });
+    expect(room.assignments.b).toBeNull();
+  });
+
+  test("a Player cannot change Role assignments", () => {
+    expect(
+      expectError(assignedRoom(), "p", { type: "assignRole", roleId: "b", playerId: "h" }),
+    ).toMatch(/Host/);
+  });
+
+  test("recording cannot start if no Role is assigned", () => {
+    let room = assignedRoom();
+    room = run(
+      room,
+      "h",
+      { type: "assignRole", roleId: "a", playerId: null },
+      { type: "assignRole", roleId: "b", playerId: null },
+    );
+    expect(expectError(room, "h", { type: "startRecording" })).toMatch(/Role/);
+  });
+});
+
+describe("Together mode recording", () => {
+  function recordingRoom(): Room {
+    return run(assignedRoom(), "h", { type: "startRecording" });
+  }
+
+  test("a Player's lines are their Roles' lines in story order", () => {
+    const room = recordingRoom();
+    expect(linesFor(room, "h").map((l) => l.id)).toEqual(["l1", "l3"]);
+    expect(currentLine(room, "p")?.id).toBe("l2");
+  });
+
+  test("a Player can only submit a Take for their Current Line", () => {
+    expect(expectError(recordingRoom(), "h", take("l3"))).toMatch(/Current Line/);
+  });
+
+  test("a Player cannot record another Player's line", () => {
+    expect(expectError(recordingRoom(), "h", take("l2"))).toMatch(/Current Line/);
+  });
+
+  test("nextLine moves to the following line and locks the previous one", () => {
+    let room = run(recordingRoom(), "h", take("l1"), { type: "nextLine" });
+    expect(currentLine(room, "h")?.id).toBe("l3");
+    expect(expectError(room, "h", take("l1"))).toMatch(/Current Line/);
+    room = run(room, "h", take("l3"));
+    expect(room.takes.h.l1.url).toBe("/takes/l1");
+  });
+
+  test("redoLine clears only the Current Line's Take", () => {
+    let room = run(recordingRoom(), "h", take("l1"), { type: "redoLine" });
+    expect(room.takes.h.l1).toBeUndefined();
+    room = run(room, "h", take("l1"));
+    expect(room.takes.h.l1).toBeDefined();
+  });
+
+  test("nextLine is refused until the Current Line has a Take", () => {
+    expect(expectError(recordingRoom(), "h", { type: "nextLine" })).toMatch(/Record/);
+  });
+
+  test("Done is refused until every line has a Take", () => {
+    const room = run(recordingRoom(), "h", take("l1"), { type: "nextLine" });
+    expect(expectError(room, "h", { type: "finishRecording" })).toMatch(/every line/);
+  });
+
+  test("the watch phase starts once every Player with lines is Done", () => {
+    let room = recordingRoom();
+    room = run(room, "h", take("l1"), { type: "nextLine" }, take("l3"), { type: "finishRecording" });
+    expect(room.phase).toBe("record");
+    room = run(room, "p", take("l2"), { type: "nextLine" }, take("l4"), { type: "finishRecording" });
+    expect(room.phase).toBe("watch");
+  });
+
+  test("a Player with no assigned lines is Done from the start", () => {
+    let room = run(assignedRoom(), "h", { type: "assignRole", roleId: "b", playerId: "h" });
+    room = run(room, "h", { type: "startRecording" });
+    expect(room.done.p).toBe(true);
+  });
+});
+
+describe("In Turns mode recording", () => {
+  function turnsRoom(): Room {
+    return run(
+      assignedRoom(),
+      "h",
+      { type: "setRecordingMode", mode: "inTurns" },
+      { type: "startRecording" },
+    );
+  }
+
+  test("the Room's Current Line follows story order across Players", () => {
+    let room = turnsRoom();
+    expect(currentLine(room, "h")?.id).toBe("l1");
+    expect(currentLine(room, "p")).toBeNull();
+    room = run(room, "h", take("l1"), { type: "nextLine" });
+    expect(currentLine(room, "p")?.id).toBe("l2");
+    expect(currentLine(room, "h")).toBeNull();
+  });
+
+  test("lines of unassigned Roles are skipped", () => {
+    let room = run(assignedRoom(), "h", { type: "assignRole", roleId: "b", playerId: null });
+    room = run(
+      room,
+      "h",
+      { type: "setRecordingMode", mode: "inTurns" },
+      { type: "startRecording" },
+      take("l1"),
+      { type: "nextLine" },
+    );
+    expect(currentLine(room, "h")?.id).toBe("l3");
+  });
+
+  test("the watch phase starts after the last line", () => {
+    let room = turnsRoom();
+    for (const [actor, line] of [["h", "l1"], ["p", "l2"], ["h", "l3"], ["p", "l4"]] as const) {
+      room = run(room, actor, take(line), { type: "nextLine" });
+    }
+    expect(room.phase).toBe("watch");
+  });
+});
+
+describe("Watching, Cheering, and the next Round", () => {
+  function watchedRoom(): Room {
+    let room = run(assignedRoom(), "h", { type: "startRecording" });
+    room = run(room, "h", take("l1"), { type: "nextLine" }, take("l3"), { type: "finishRecording" });
+    room = run(room, "p", take("l2"), { type: "nextLine" }, take("l4"), { type: "finishRecording" });
+    return room;
+  }
+
+  test("the cheer phase follows the Dub", () => {
+    const room = run(watchedRoom(), "h", { type: "dubEnded" });
+    expect(room.phase).toBe("cheer");
+  });
+
+  test("a Cheer adds one to the target's count", () => {
+    let room = run(watchedRoom(), "h", { type: "dubEnded" });
+    room = run(room, "p", { type: "cheer", targetId: "h" });
+    expect(room.players.find((x) => x.id === "h")?.cheers).toBe(1);
+  });
+
+  test("a Player can Cheer only once per Round", () => {
+    const room = run(watchedRoom(), "p", { type: "cheer", targetId: "h" });
+    expect(expectError(room, "p", { type: "cheer", targetId: "h" })).toMatch(/already/);
+  });
+
+  test("a Player cannot Cheer themselves", () => {
+    expect(expectError(watchedRoom(), "p", { type: "cheer", targetId: "p" })).toMatch(/yourself/);
+  });
+
+  test("Cheers are allowed while the Dub plays", () => {
+    const room = run(watchedRoom(), "p", { type: "cheer", targetId: "h" });
+    expect(room.cheers.p).toBe("h");
+  });
+
+  test("ending the cheer phase returns to the lobby and keeps Cheer counts", () => {
+    let room = run(watchedRoom(), "p", { type: "cheer", targetId: "h" });
+    room = run(room, "h", { type: "dubEnded" }, { type: "endCheer" });
+    expect(room.phase).toBe("lobby");
+    expect(room.players.find((x) => x.id === "h")?.cheers).toBe(1);
+    expect(room.lastDubClipId).toBe("clip-test");
+    expect(room.clip).toBeNull();
+    expect(room.lastDub?.takes).toHaveLength(4);
+  });
+
+  test("the Host can cancel a Dub and return to the lobby", () => {
+    const room = run(watchedRoom(), "h", { type: "cancelDub" });
+    expect(room.phase).toBe("lobby");
+  });
+
+  test("a Player cannot cancel a Dub", () => {
+    expect(expectError(watchedRoom(), "p", { type: "cancelDub" })).toMatch(/Host/);
+  });
+});

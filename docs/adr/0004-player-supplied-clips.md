@@ -1,0 +1,3 @@
+# Players supply their own Clip videos, as The Choicer Voicer does
+
+The Choicer Voicer ships almost no content and hosts nothing: players download pack folders from community sites and load them locally, and the developer states no copyright policy. Mute Point follows that model. The app ships only a freely licensed Starter Set, and any other Clip comes from a video file the Host loads for one Room. Room-only Clip videos are never kept after the Room ends. When the Workshop launches, it follows the same idea, and the exact form (for example, sharing Clip scripts without the video) will be decided then.

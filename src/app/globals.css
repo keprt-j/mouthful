@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #14101c;
+  --panel: #1f1830;
+  --ink: #f4eefc;
+  --muted: #a99cc2;
+  --accent: #ffb703;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100%;
+}
+
+body {
+  font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid #ffffff14;
+  border-radius: 1rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.75rem;
+  padding: 0.7rem 1.1rem;
+  font-weight: 700;
+  background: #ffffff14;
+  transition: transform 80ms ease, background 120ms ease;
+}
+.btn:hover:not(:disabled) {
+  background: #ffffff22;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn:disabled {
+  opacity: 0.4;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #1a1200;
+}
+.btn-primary:hover:not(:disabled) {
+  background: #ffc933;
+}
+.btn-danger {
+  background: #e63946;
+  color: white;
+}
+
+input,
+select {
+  background: #0e0a16;
+  border: 1px solid #ffffff22;
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  color: var(--ink);
+}

@@ -1,0 +1,105 @@
+{
+  "id": "the-heist-meeting",
+  "title": "The Heist Meeting",
+  "durationMs": 37000,
+  "videoUrl": "/clips/the-heist-meeting/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Boss",
+      "color": "#fb7185"
+    },
+    {
+      "id": "r2",
+      "name": "Vinny",
+      "color": "#facc15"
+    },
+    {
+      "id": "r3",
+      "name": "Doc",
+      "color": "#2dd4bf"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 1200,
+      "endMs": 4581,
+      "text": "Listen up. Tonight we steal the world's largest rubber duck."
+    },
+    {
+      "id": "l2",
+      "roleId": "r2",
+      "startMs": 5281,
+      "endMs": 8376,
+      "text": "Finally. A job with some weight to it."
+    },
+    {
+      "id": "l3",
+      "roleId": "r3",
+      "startMs": 9076,
+      "endMs": 11993,
+      "text": "It's rubber, Vinny. It weighs almost nothing."
+    },
+    {
+      "id": "l4",
+      "roleId": "r2",
+      "startMs": 12693,
+      "endMs": 14522,
+      "text": "Then why do we need three people?"
+    },
+    {
+      "id": "l5",
+      "roleId": "r1",
+      "startMs": 15222,
+      "endMs": 18327,
+      "text": "Because it's twelve meters tall and it squeaks when squeezed."
+    },
+    {
+      "id": "l6",
+      "roleId": "r3",
+      "startMs": 19027,
+      "endMs": 20533,
+      "text": "So nobody squeezes it."
+    },
+    {
+      "id": "l7",
+      "roleId": "r2",
+      "startMs": 21233,
+      "endMs": 22801,
+      "text": "I'm going to squeeze it."
+    },
+    {
+      "id": "l8",
+      "roleId": "r1",
+      "startMs": 23501,
+      "endMs": 24760,
+      "text": "Vinny, I swear."
+    },
+    {
+      "id": "l9",
+      "roleId": "r2",
+      "startMs": 25460,
+      "endMs": 27858,
+      "text": "Just once. For science."
+    },
+    {
+      "id": "l10",
+      "roleId": "r3",
+      "startMs": 28558,
+      "endMs": 31962,
+      "text": "I'm not a scientist, but I'd also like to squeeze it."
+    },
+    {
+      "id": "l11",
+      "roleId": "r1",
+      "startMs": 32662,
+      "endMs": 35102,
+      "text": "New plan. Nobody touches the duck."
+    }
+  ]
+}
