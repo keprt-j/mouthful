@@ -1,0 +1,238 @@
+{
+  "id": "cosmos-victor",
+  "title": "Cosmos Laundromat: Victor",
+  "durationMs": 113500,
+  "videoUrl": "/clips/cosmos-victor/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Victor",
+      "color": "#c46b2c",
+      "portrait": "/clips/cosmos-victor/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Franck",
+      "color": "#1f8a84",
+      "portrait": "/clips/cosmos-victor/r2.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 1000,
+      "endMs": 2003,
+      "text": "Excuse me?"
+    },
+    {
+      "id": "l2",
+      "roleId": "r1",
+      "startMs": 2008,
+      "endMs": 3010,
+      "text": "Excuse me, sir?"
+    },
+    {
+      "id": "l3",
+      "roleId": "r1",
+      "startMs": 5000,
+      "endMs": 6005,
+      "text": "Excuse me?"
+    },
+    {
+      "id": "l4",
+      "roleId": "r1",
+      "startMs": 8000,
+      "endMs": 10000,
+      "text": "Oh, come on."
+    },
+    {
+      "id": "l5",
+      "roleId": "r1",
+      "startMs": 11000,
+      "endMs": 13000,
+      "text": "Do you have a moment, sir?"
+    },
+    {
+      "id": "l6",
+      "roleId": "r2",
+      "startMs": 13000,
+      "endMs": 18005,
+      "text": "I'm kind of in the middle of something here. Yes? Thank you."
+    },
+    {
+      "id": "l7",
+      "roleId": "r1",
+      "startMs": 18005,
+      "endMs": 19014,
+      "text": "I've come a long way for you, Franck."
+    },
+    {
+      "id": "l8",
+      "roleId": "r1",
+      "startMs": 30000,
+      "endMs": 32000,
+      "text": "My name is Victor."
+    },
+    {
+      "id": "l9",
+      "roleId": "r2",
+      "startMs": 33000,
+      "endMs": 35000,
+      "text": "Hi."
+    },
+    {
+      "id": "l10",
+      "roleId": "r1",
+      "startMs": 35000,
+      "endMs": 37000,
+      "text": "And you are...."
+    },
+    {
+      "id": "l11",
+      "roleId": "r1",
+      "startMs": 39000,
+      "endMs": 40005,
+      "text": "You are Franck."
+    },
+    {
+      "id": "l12",
+      "roleId": "r1",
+      "startMs": 41005,
+      "endMs": 44010,
+      "text": "You are so much more than just a sheep, aren't you?"
+    },
+    {
+      "id": "l13",
+      "roleId": "r2",
+      "startMs": 46000,
+      "endMs": 49000,
+      "text": "Oh yeah? How would you know?"
+    },
+    {
+      "id": "l14",
+      "roleId": "r1",
+      "startMs": 51000,
+      "endMs": 53009,
+      "text": "Look at you. You're an adventurer, Franck."
+    },
+    {
+      "id": "l15",
+      "roleId": "r1",
+      "startMs": 53009,
+      "endMs": 57010,
+      "text": "Just like me, you're... a lone wolf."
+    },
+    {
+      "id": "l16",
+      "roleId": "r1",
+      "startMs": 59000,
+      "endMs": 63000,
+      "text": "Tell me, does one choose to be alone?"
+    },
+    {
+      "id": "l17",
+      "roleId": "r2",
+      "startMs": 64000,
+      "endMs": 66000,
+      "text": "No, one doesn't."
+    },
+    {
+      "id": "l18",
+      "roleId": "r2",
+      "startMs": 66000,
+      "endMs": 68006,
+      "text": "One doesn't even choose to be a wolf."
+    },
+    {
+      "id": "l19",
+      "roleId": "r1",
+      "startMs": 71000,
+      "endMs": 73000,
+      "text": "Or does one?"
+    },
+    {
+      "id": "l20",
+      "roleId": "r2",
+      "startMs": 76000,
+      "endMs": 79008,
+      "text": "Well, mister... err... Hector."
+    },
+    {
+      "id": "l21",
+      "roleId": "r1",
+      "startMs": 79008,
+      "endMs": 80010,
+      "text": "Victor. Victor."
+    },
+    {
+      "id": "l22",
+      "roleId": "r2",
+      "startMs": 81000,
+      "endMs": 87000,
+      "text": "I don't know what you're on about but I'm just a sheep minding its own business."
+    },
+    {
+      "id": "l23",
+      "roleId": "r2",
+      "startMs": 87000,
+      "endMs": 89006,
+      "text": "And I suggest you do the same."
+    },
+    {
+      "id": "l24",
+      "roleId": "r1",
+      "startMs": 89006,
+      "endMs": 92010,
+      "text": "No. No no no, Franck. Wait wait wait."
+    },
+    {
+      "id": "l25",
+      "roleId": "r1",
+      "startMs": 93000,
+      "endMs": 96000,
+      "text": "No. This is not... the way."
+    },
+    {
+      "id": "l26",
+      "roleId": "r1",
+      "startMs": 96000,
+      "endMs": 99005,
+      "text": "Just give me one minute of your precious time."
+    },
+    {
+      "id": "l27",
+      "roleId": "r2",
+      "startMs": 99005,
+      "endMs": 102005,
+      "text": "Precious time? Hehehe."
+    },
+    {
+      "id": "l28",
+      "roleId": "r1",
+      "startMs": 102005,
+      "endMs": 104005,
+      "text": "Yeah just give me one minute."
+    },
+    {
+      "id": "l29",
+      "roleId": "r1",
+      "startMs": 104005,
+      "endMs": 107005,
+      "text": "You would have one more minute, wouldn't you?"
+    },
+    {
+      "id": "l30",
+      "roleId": "r2",
+      "startMs": 109000,
+      "endMs": 112000,
+      "text": "Okay half. Half a minute."
+    }
+  ],
+  "credits": "Cosmos Laundromat: First Cycle, (CC) Blender Foundation | gooseberry.blender.org, CC BY",
+  "license": "CC BY",
+  "ageRating": "all"
+}

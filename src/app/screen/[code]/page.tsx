@@ -5,21 +5,29 @@ import { useRoom } from "@/lib/useRoom";
 import { allTakes } from "@/game/room";
 import type { Clip, Room } from "@/game/types";
 import { renderDub } from "@/lib/renderDub";
+import { hostKeyFor, storeHostKey } from "@/lib/mediaSession";
+
 
 export default function HostScreen({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
   const upper = code.toUpperCase();
-  // Read the URL once, so the socket opens with a single stable hello message.
-  const [params_, setParams] = useState<{ name: string; hostKey: string | null } | null>(null);
+  const [params_, setParams] = useState<{ name: string; hostKey: string } | null>(null);
+  const [needKey, setNeedKey] = useState(false);
+  const [typedKey, setTypedKey] = useState("");
   useEffect(() => {
+    const stored = hostKeyFor(upper);
     setParams({
       name: new URLSearchParams(location.search).get("name") || "Host",
-      hostKey: sessionStorage.getItem(`hostKey:${upper}`),
+      hostKey: stored,
     });
+    setNeedKey(!stored);
   }, [upper]);
   const name = params_?.name ?? "Host";
-  const hostKey = params_?.hostKey ?? null;
-  const hello = useMemo(() => (params_ ? { type: "hostScreen" as const, code: upper, name } : null), [upper, name, params_]);
+  const hostKey = params_?.hostKey ?? "";
+  const hello = useMemo(
+    () => (params_ && hostKey ? { type: "hostScreen" as const, code: upper, name, hostKey } : null),
+    [upper, name, params_, hostKey],
+  );
   const { room, error, send } = useRoom(hello);
   const [clips, setClips] = useState<Clip[]>([]);
   const [replaying, setReplaying] = useState(false);
@@ -31,15 +39,40 @@ export default function HostScreen({ params }: { params: Promise<{ code: string 
       .then(setClips);
   }, []);
 
+  if (needKey) {
+    return (
+      <Centered>
+        <p>Enter this Room's Host key to open the Host Screen.</p>
+        <input value={typedKey} onChange={(e) => setTypedKey(e.target.value)} aria-label="Host key" />
+        <button
+          onClick={() => {
+            storeHostKey(upper, typedKey.trim());
+            setParams({ name, hostKey: typedKey.trim() });
+            setNeedKey(false);
+          }}
+        >
+          Open Host Screen
+        </button>
+      </Centered>
+    );
+  }
   if (error && !room) return <Centered>{error}</Centered>;
   if (!room) return <Centered>Opening Room…</Centered>;
   if (room.phase === "closed") {
     return (
       <Centered>
-        <p className="text-3xl font-bold">
-          {room.closed?.leftPlayerName ? `${room.closed.leftPlayerName} left. Room closed.` : "The Host Screen closed. Room closed."}
-        </p>
-        <a className="btn btn-primary mt-6" href="/">
+        <p>{room.closed?.leftPlayerName ? `${room.closed.leftPlayerName} left. Room closed.` : "The Host Screen closed. Room closed."}</p>
+        <button
+          onClick={async () => {
+            const res = await fetch("/api/rooms", { method: "POST" });
+            const next = await res.json();
+            storeHostKey(next.code, next.hostKey);
+            location.href = `/screen/${next.code}?name=${encodeURIComponent(name)}`;
+          }}
+        >
+          Open a new Room
+        </button>
+        <a className="btn" href="/">
           Back to start
         </a>
       </Centered>
@@ -47,9 +80,15 @@ export default function HostScreen({ params }: { params: Promise<{ code: string 
   }
 
   return (
-    <main className="flex min-h-screen flex-col p-6">
-      <TopBar room={room} />
-      {room.phase === "lobby" && <Lobby room={room} clips={clips} code={upper} hostName={name} hostKey={hostKey} />}
+    <main>
+      <header className="bar">
+        <h1>Mute Point</h1>
+        <div>
+          <div>Room Code</div>
+          <strong>{room.code}</strong>
+        </div>
+      </header>
+      {room.phase === "lobby" && <Lobby room={room} clips={clips} code={upper} hostName={name} />}
       {room.phase === "assign" && <Assign room={room} />}
       {room.phase === "record" && <Progress room={room} />}
       {(room.phase === "watch" || room.phase === "cheer") && room.clip && (
@@ -66,82 +105,69 @@ export default function HostScreen({ params }: { params: Promise<{ code: string 
         <DubStage dub={room.lastDub} live={false} cheering={false} players={room.players} cheers={{}} onEnded={() => setReplaying(false)} />
       )}
       {room.phase === "lobby" && room.lastDub && !replaying && (
-        <button className="btn self-center" onClick={() => setReplaying(true)}>
-          ▶ Replay the last Dub ({room.lastDub.clip.title})
-        </button>
+        <button onClick={() => setReplaying(true)}>Replay the last Dub ({room.lastDub.clip.title})</button>
       )}
     </main>
   );
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <main className="flex min-h-screen flex-col items-center justify-center p-6 text-center text-xl">{children}</main>;
+  return <main>{children}</main>;
 }
 
-function TopBar({ room }: { room: Room }) {
-  return (
-    <header className="mb-6 flex items-center justify-between">
-      <h1 className="text-2xl font-black">
-        Mute <span className="text-[var(--accent)]">Point</span>
-      </h1>
-      <div className="flex items-center gap-4">
-        <div className="flex gap-2">
-          {room.players.map((p) => (
-            <span key={p.id} className="panel px-3 py-1 text-sm">
-              {p.name} {p.isHost && "★"} {p.cheers > 0 && <span className="text-[var(--accent)]">👍{p.cheers}</span>}
-            </span>
-          ))}
-        </div>
-        <div className="text-right">
-          <div className="text-xs text-[var(--muted)]">Room Code</div>
-          <div className="text-3xl font-black tracking-[0.3em]">{room.code}</div>
-        </div>
-      </div>
-    </header>
-  );
-}
-
-function Lobby({ room, clips, code, hostName, hostKey }: { room: Room; clips: Clip[]; code: string; hostName: string; hostKey: string | null }) {
+function Lobby({ room, clips, code, hostName }: { room: Room; clips: Clip[]; code: string; hostName: string }) {
   const joinUrl = typeof location !== "undefined" ? `${location.origin}/play/${code}` : "";
+  const hostJoined = room.players.some((p) => p.isHost);
   return (
-    <div className="grid flex-1 gap-6 md:grid-cols-[1fr_1.4fr]">
-      <section className="panel flex flex-col items-center justify-center gap-4 p-6 text-center">
-        <p className="text-[var(--muted)]">Join at</p>
-        <p className="text-xl font-bold">{joinUrl.replace(/^https?:\/\//, "")}</p>
-        <p className="text-7xl font-black tracking-[0.3em] text-[var(--accent)]">{code}</p>
-        <a
-          className="btn mt-4"
-          target="_blank"
-          href={`/play/${code}?name=${encodeURIComponent(hostName)}&hostKey=${hostKey ?? ""}`}
-        >
-          Play on this device
-        </a>
-        <p className="text-sm text-[var(--muted)]">
-          {room.players.length < 2 ? "Waiting for Players to join…" : `${room.players.length} Players in the Room`}
-        </p>
-      </section>
-      <section className="panel p-6">
-        <h2 className="mb-3 text-xl font-bold">Starter Set</h2>
-        <ul className="flex flex-col gap-2">
-          {clips.map((c) => {
-            const suggested = room.suggestions.filter((s) => s.clipId === c.id).length;
-            return (
-              <li key={c.id} className="flex items-center justify-between rounded-lg bg-white/5 px-4 py-3">
-                <span>
-                  <span className="font-bold">{c.title}</span>{" "}
-                  <span className="text-sm text-[var(--muted)]">
-                    {c.roles.length} Roles · {Math.round(c.durationMs / 1000)} s
-                  </span>
-                </span>
-                {suggested > 0 && <span className="text-sm text-[var(--accent)]">{suggested} suggested</span>}
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-4 text-sm text-[var(--muted)]">
-          The Host picks the Clip from their own device. Mode: {room.recordingMode === "together" ? "Together" : "In Turns"}.
-        </p>
-      </section>
+    <div className="stack">
+      <p>Join at {joinUrl.replace(/^https?:\/\//, "")}</p>
+      <p>
+        Room Code: <strong>{code}</strong>
+      </p>
+      <a
+        className="btn"
+        target="_blank"
+        href={`/play/${code}?name=${encodeURIComponent(hostName)}&seat=host`}
+      >
+        Play on this device
+      </a>
+      <details>
+        <summary>Host key for another device</summary>
+        <p>{typeof localStorage !== "undefined" ? hostKeyFor(code) : ""}</p>
+      </details>
+      <p>
+        {hostJoined
+          ? room.players.length < 2
+            ? "Waiting for Players to join…"
+            : `${room.players.length} Players in the Room`
+          : "Host, open Play on your phone or this computer to take your seat."}
+      </p>
+      <h2>Starter Set</h2>
+      <ul className="stack">
+        {clips.map((c) => {
+          const suggested = room.suggestions.filter((s) => s.clipId === c.id).length;
+          return (
+            <li key={c.id}>
+              {c.title} · {c.roles.length} Roles · {Math.round(c.durationMs / 1000)} s
+              {c.ageRating === "16+" ? " · 16+" : ""}
+              {suggested > 0 ? ` · ${suggested} suggested` : ""}
+              {c.credits ? <div className="muted">{c.credits}</div> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted">
+        Starter Set Clips are freely licensed Blender Open Movies. Bring your own video in the Clip editor if you have the
+        right to use it.
+      </p>
+      <p>Recording Mode: {room.recordingMode === "together" ? "Together" : "In Turns"}</p>
+      <ul className="stack">
+        {room.players.map((p) => (
+          <li key={p.id}>
+            {p.name} {p.isHost ? "(Host)" : ""} {p.cheers > 0 ? `· ${p.cheers} Cheers` : ""}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -149,57 +175,45 @@ function Lobby({ room, clips, code, hostName, hostKey }: { room: Room; clips: Cl
 function Assign({ room }: { room: Room }) {
   const clip = room.clip!;
   return (
-    <div className="grid flex-1 gap-6 md:grid-cols-2">
-      <video className="w-full rounded-xl" src={clip.videoUrl} controls muted />
-      <section className="panel p-6">
-        <h2 className="text-xl font-bold">{clip.title}</h2>
-        <p className="mb-4 text-sm text-[var(--muted)]">The Host is assigning Roles…</p>
-        <ul className="flex flex-col gap-2">
-          {clip.roles.map((role) => {
-            const holder = room.players.find((p) => p.id === room.assignments[role.id]);
-            return (
-              <li key={role.id} className="flex items-center justify-between rounded-lg bg-white/5 px-4 py-3">
-                <span className="font-bold" style={{ color: role.color }}>
-                  {role.name}
-                </span>
-                <span>{holder ? holder.name : <em className="text-[var(--muted)]">Original audio</em>}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+    <div className="stack">
+      <video src={clip.videoUrl} controls muted preload="metadata" />
+      <h2>{clip.title}</h2>
+      {clip.credits && <p className="muted">{clip.credits}</p>}
+      <p>The Host is assigning Roles…</p>
+      <ul className="stack">
+        {clip.roles.map((role) => {
+          const holder = room.players.find((p) => p.id === room.assignments[role.id]);
+          return (
+            <li key={role.id} className="row">
+              {role.portrait && <img src={role.portrait} alt="" width={32} height={32} />}
+              <span className="grow">{role.name}</span>
+              <span>{holder ? holder.name : "Original audio"}</span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
 
 function Progress({ room }: { room: Room }) {
   return (
-    <section className="flex flex-1 flex-col items-center justify-center gap-6">
-      <h2 className="text-3xl font-bold">Recording…</h2>
-      <div className="grid w-full max-w-3xl gap-3 md:grid-cols-2">
-        {room.players.map((p) => {
-          const total = room.clip!.lines.filter((l) => room.assignments[l.roleId] === p.id).length;
-          const done = Object.keys(room.takes[p.id] ?? {}).length;
-          return (
-            <div key={p.id} className="panel p-4">
-              <div className="flex justify-between">
-                <span className="font-bold">{p.name}</span>
-                <span className="text-[var(--muted)]">{total === 0 ? "Watching" : room.done[p.id] ? "Done" : `${done}/${total}`}</span>
-              </div>
-              {total > 0 && (
-                <div className="mt-2 h-2 rounded bg-white/10">
-                  <div className="h-2 rounded bg-[var(--accent)]" style={{ width: `${(done / total) * 100}%` }} />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+    <section className="stack">
+      <h2>Voicing lines</h2>
+      {room.players.map((p) => {
+        const total = room.clip!.lines.filter((l) => room.assignments[l.roleId] === p.id).length;
+        const done = Object.keys(room.takes[p.id] ?? {}).length;
+        return (
+          <p key={p.id} className="row">
+            <span className="grow">{p.name}</span>
+            <span>{total === 0 ? "Watching" : room.done[p.id] ? "Done" : `${done}/${total}`}</span>
+          </p>
+        );
+      })}
     </section>
   );
 }
 
-/** Plays the Clip with Takes in place of assigned lines, ducking the original under them. */
 type Dub = NonNullable<Room["lastDub"]>;
 
 function DubStage({
@@ -220,6 +234,7 @@ function DubStage({
   const videoRef = useRef<HTMLVideoElement>(null);
   const stemRef = useRef<HTMLAudioElement>(null);
   const [started, setStarted] = useState(false);
+  const [ended, setEnded] = useState(false);
   const [cheerPops, setCheerPops] = useState<{ id: number; text: string }[]>([]);
   const lastCheers = useRef(cheers);
   const { clip, assignments } = dub;
@@ -232,7 +247,7 @@ function DubStage({
       const a = players.find((p) => p.id === from)?.name;
       const b = players.find((p) => p.id === to)?.name;
       const id = Date.now() + Math.random();
-      setCheerPops((pops) => [...pops, { id, text: `${a} 👍 ${b}` }]);
+      setCheerPops((pops) => [...pops, { id, text: `${a} cheered ${b}` }]);
       setTimeout(() => setCheerPops((pops) => pops.filter((x) => x.id !== id)), 2500);
     }
     lastCheers.current = cheers;
@@ -240,22 +255,17 @@ function DubStage({
 
   function play() {
     const video = videoRef.current!;
-    const audios = dub.takes.map((t) => {
-      const line = clip.lines.find((l) => l.id === t.lineId)!;
-      const audio = new Audio(t.url);
-      audio.preload = "auto";
-      return { audio, at: Math.max(0, line.startMs - t.delayMs), played: false };
-    });
+    const audios = dub.takes
+      .filter((t) => t.url)
+      .map((t) => {
+        const line = clip.lines.find((l) => l.id === t.lineId)!;
+        const audio = new Audio(t.url);
+        audio.preload = "auto";
+        return { audio, at: Math.max(0, line.startMs - t.delayMs), played: false };
+      });
     const assigned = clip.lines.filter((l) => assignments[l.roleId] != null);
-    setStarted(true);
     video.currentTime = 0;
-    // A stem replaces the Clip's own sound; otherwise the original plays, muted under assigned lines.
     video.muted = stem !== null;
-    video.play();
-    if (stemRef.current) {
-      stemRef.current.currentTime = 0;
-      stemRef.current.play().catch(() => {});
-    }
     const tick = () => {
       const ms = video.currentTime * 1000;
       const inLine = assigned.some((l) => ms >= l.startMs && ms <= l.endMs + 150);
@@ -263,23 +273,36 @@ function DubStage({
       for (const a of audios) {
         if (!a.played && ms >= a.at) {
           a.played = true;
-          a.audio.play().catch(() => {});
+          void a.audio.play().catch(() => {});
         }
       }
       if (!video.ended) requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
     video.onended = () => {
       audios.forEach((a) => a.audio.pause());
       stemRef.current?.pause();
+      setEnded(true);
       onEnded();
     };
+    void video.play().then(() => {
+      setStarted(true);
+      if (stemRef.current) {
+        stemRef.current.currentTime = 0;
+        void stemRef.current.play().catch(() => {});
+      }
+      requestAnimationFrame(tick);
+    }).catch(() => setStarted(false));
   }
+
+  useEffect(() => {
+    if (!started && videoRef.current) play();
+    // Autoplay the Dub when the watch phase opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [downloading, setDownloading] = useState(false);
 
   async function download() {
-    // Render the Dub offline (video frames plus mixed audio), then record it in real time.
     setDownloading(true);
     try {
       const blob = await renderDub(dub);
@@ -294,33 +317,21 @@ function DubStage({
   }
 
   return (
-    <section className="relative flex flex-1 flex-col items-center justify-center gap-4">
-      <video ref={videoRef} src={clip.videoUrl} className="max-h-[70vh] w-full rounded-xl bg-black" playsInline crossOrigin="anonymous" />
+    <section className="stack">
+      <video ref={videoRef} src={clip.videoUrl} playsInline crossOrigin="use-credentials" preload="auto" />
       {stem && <audio ref={stemRef} src={stem} preload="auto" />}
-      {!started && (
-        <button className="btn btn-primary text-xl" onClick={play}>
-          ▶ Play the Dub
-        </button>
-      )}
-      {cheering && <p className="text-2xl font-bold">Cheer your favourite! 👍</p>}
-      {!live && started && (
-        <button className="btn" onClick={download} disabled={downloading}>
+      {!started && <button onClick={play}>Play the Dub</button>}
+      {cheering && <p>Cheer your favourite.</p>}
+      {clip.credits && <p className="muted">{clip.credits}</p>}
+      {(ended || !live) && started && (
+        <button onClick={() => void download()} disabled={downloading}>
           {downloading ? "Recording the download…" : "Download this Dub"}
         </button>
       )}
-      {!live && (
-        <button className="btn" onClick={onEnded}>
-          Back to the lobby
-        </button>
-      )}
-      {live && cheering && <p className="text-sm text-[var(--muted)]">Replay the Dub from the lobby to download it.</p>}
-      <div className="pointer-events-none absolute right-4 top-4 flex flex-col gap-2">
-        {cheerPops.map((c) => (
-          <span key={c.id} className="panel px-4 py-2 text-lg font-bold">
-            {c.text}
-          </span>
-        ))}
-      </div>
+      {!live && <button onClick={onEnded}>Back to the lobby</button>}
+      {cheerPops.map((c) => (
+        <p key={c.id}>{c.text}</p>
+      ))}
     </section>
   );
 }

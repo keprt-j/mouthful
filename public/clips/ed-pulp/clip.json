@@ -1,0 +1,98 @@
+{
+  "id": "ed-pulp",
+  "title": "Elephants Dream: Pulp",
+  "durationMs": 27500,
+  "videoUrl": "/clips/ed-pulp/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Emo",
+      "color": "#1f8a84",
+      "portrait": "/clips/ed-pulp/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Proog",
+      "color": "#e0a100",
+      "portrait": "/clips/ed-pulp/r2.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 1146,
+      "endMs": 3813,
+      "text": "Well, don't you ever get tired of this?"
+    },
+    {
+      "id": "l2",
+      "roleId": "r2",
+      "startMs": 3813,
+      "endMs": 5590,
+      "text": "Tired?!"
+    },
+    {
+      "id": "l3",
+      "roleId": "r2",
+      "startMs": 5590,
+      "endMs": 7810,
+      "text": "Emo, the machine is like\u2026"
+    },
+    {
+      "id": "l4",
+      "roleId": "r2",
+      "startMs": 7810,
+      "endMs": 9760,
+      "text": "Like clockwork!"
+    },
+    {
+      "id": "l5",
+      "roleId": "r2",
+      "startMs": 9760,
+      "endMs": 11563,
+      "text": "One move out of place\u2026"
+    },
+    {
+      "id": "l6",
+      "roleId": "r2",
+      "startMs": 11563,
+      "endMs": 13620,
+      "text": "\u2026and you're ground to a pulp."
+    },
+    {
+      "id": "l7",
+      "roleId": "r1",
+      "startMs": 15450,
+      "endMs": 16604,
+      "text": "But isn't it\u2014"
+    },
+    {
+      "id": "l8",
+      "roleId": "r2",
+      "startMs": 16604,
+      "endMs": 20530,
+      "text": "Pulp, Emo! Is that what you want? Pulp?"
+    },
+    {
+      "id": "l9",
+      "roleId": "r1",
+      "startMs": 21604,
+      "endMs": 24920,
+      "text": "Emo, your goal in life\u2026"
+    },
+    {
+      "id": "l10",
+      "roleId": "r2",
+      "startMs": 24940,
+      "endMs": 26450,
+      "text": "\u2026pulp?!"
+    }
+  ],
+  "credits": "Elephants Dream, (CC) Blender Foundation | orange.blender.org, CC BY 2.5",
+  "license": "CC BY",
+  "ageRating": "all"
+}

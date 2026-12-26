@@ -33,6 +33,9 @@ export interface Clip {
   roles: Role[];
   lines: Line[];
   roomOnly?: boolean;
+  credits?: string;
+  license?: string;
+  ageRating?: "all" | "16+";
 }
 
 export interface Player {

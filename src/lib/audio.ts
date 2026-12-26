@@ -78,10 +78,10 @@ export async function measureMicDelay(stream: MediaStream): Promise<number> {
   return delays[Math.floor(delays.length / 2)];
 }
 
-export async function uploadTake(code: string, playerId: string, lineId: string, blob: Blob): Promise<string> {
+export async function uploadTake(code: string, playerId: string, lineId: string, blob: Blob, playerKey: string): Promise<string> {
   const res = await fetch(`/api/rooms/${code}/takes?player=${playerId}&line=${lineId}`, {
     method: "POST",
-    headers: { "content-type": blob.type },
+    headers: { "content-type": blob.type || "audio/webm", "x-player-key": playerKey },
     body: blob,
   });
   if (!res.ok) throw new Error("Upload failed");

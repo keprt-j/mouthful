@@ -1,0 +1,112 @@
+{
+  "id": "sintel-gate",
+  "title": "Sintel: The Gatekeeper",
+  "durationMs": 50500,
+  "videoUrl": "/clips/sintel-gate/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Gatekeeper",
+      "color": "#c46b2c",
+      "portrait": "/clips/sintel-gate/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Sintel",
+      "color": "#b42318",
+      "portrait": "/clips/sintel-gate/r2.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 750,
+      "endMs": 4000,
+      "text": "This blade has a dark past."
+    },
+    {
+      "id": "l2",
+      "roleId": "r1",
+      "startMs": 5300,
+      "endMs": 9300,
+      "text": "It has shed much innocent blood."
+    },
+    {
+      "id": "l3",
+      "roleId": "r1",
+      "startMs": 11500,
+      "endMs": 14950,
+      "text": "You're a fool for traveling alone, so completely unprepared."
+    },
+    {
+      "id": "l4",
+      "roleId": "r1",
+      "startMs": 15250,
+      "endMs": 18300,
+      "text": "You're lucky your blood's still flowing."
+    },
+    {
+      "id": "l5",
+      "roleId": "r2",
+      "startMs": 18750,
+      "endMs": 19800,
+      "text": "Thank you."
+    },
+    {
+      "id": "l6",
+      "roleId": "r1",
+      "startMs": 21000,
+      "endMs": 22500,
+      "text": "So..."
+    },
+    {
+      "id": "l7",
+      "roleId": "r1",
+      "startMs": 22900,
+      "endMs": 27300,
+      "text": "What brings you to the land of the gatekeepers?"
+    },
+    {
+      "id": "l8",
+      "roleId": "r2",
+      "startMs": 28500,
+      "endMs": 31000,
+      "text": "I'm searching for someone."
+    },
+    {
+      "id": "l9",
+      "roleId": "r1",
+      "startMs": 31500,
+      "endMs": 35700,
+      "text": "Someone very dear? A kindred spirit?"
+    },
+    {
+      "id": "l10",
+      "roleId": "r2",
+      "startMs": 36900,
+      "endMs": 38500,
+      "text": "A dragon."
+    },
+    {
+      "id": "l11",
+      "roleId": "r1",
+      "startMs": 42350,
+      "endMs": 45250,
+      "text": "A dangerous quest for a lone hunter."
+    },
+    {
+      "id": "l12",
+      "roleId": "r2",
+      "startMs": 46450,
+      "endMs": 49370,
+      "text": "I've been alone for as long as I can remember."
+    }
+  ],
+  "credits": "Sintel, (CC) Blender Foundation | durian.blender.org, CC BY 3.0",
+  "license": "CC BY",
+  "ageRating": "all"
+}

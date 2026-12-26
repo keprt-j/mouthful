@@ -1,11 +1,15 @@
 "use client";
 
-import { use, useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useRoom } from "@/lib/useRoom";
 import { currentLine, linesFor } from "@/game/room";
 import { measureMicDelay, openMic, startRecording, uploadTake, type Recorder } from "@/lib/audio";
-import { cuesToClipParts, parseSubtitles } from "@/game/subtitles";
-import type { Clip, Room } from "@/game/types";
+import { levelFromAnalyser, loadClipAudio, peaksForRange, writeLevelAt } from "@/lib/waveform";
+import { Waveform } from "@/components/Waveform";
+import { ClipEditor } from "@/components/ClipEditor";
+import type { Clip, Line, Room } from "@/game/types";
+import { createIndexedDbClipLibrary, publishLibraryClip, type StoredClip } from "@/lib/clipLibrary";
+import { hostKeyFor, markHostSeat, storeHostKey, wantsHostSeat } from "@/lib/mediaSession";
 
 export default function PlayerPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
@@ -13,23 +17,38 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
   const [hello, setHello] = useState<{ type: "join"; code: string; name: string; hostKey?: string } | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    const hostKey = q.get("hostKey");
+    if (q.get("seat") === "host") markHostSeat(upper);
+    const hostKey = wantsHostSeat(upper) ? hostKeyFor(upper) : "";
     setHello({ type: "join", code: upper, name: q.get("name") || "Player", ...(hostKey ? { hostKey } : {}) });
   }, [upper]);
-  const { room, youId, error, send, clearError } = useRoom(hello);
+  const { room, youId, playerKey, error, send, clearError } = useRoom(hello);
 
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [delayMs, setDelayMs] = useState<number | null>(null);
 
-  if (error && !room) return <Centered>{error}</Centered>;
+  if (error && !room) {
+    return (
+      <Centered>
+        <p>{error}</p>
+        {/Host hasn't joined|Host key/i.test(error) && (
+          <HostKeyForm
+            code={upper}
+            onSaved={(key) => {
+              storeHostKey(upper, key);
+              markHostSeat(upper);
+              setHello({ type: "join", code: upper, name: hello?.name || "Host", hostKey: key });
+            }}
+          />
+        )}
+      </Centered>
+    );
+  }
   if (!room || !youId) return <Centered>Joining Room {upper}…</Centered>;
   if (room.phase === "closed") {
     return (
       <Centered>
-        <p className="text-2xl font-bold">
-          {room.closed?.leftPlayerName ? `${room.closed.leftPlayerName} left. Room closed.` : "Room closed."}
-        </p>
-        <a className="btn btn-primary mt-6" href="/">
+        <p>{room.closed?.leftPlayerName ? `${room.closed.leftPlayerName} left. Room closed.` : "Room closed."}</p>
+        <a className="btn" href="/">
           Back to start
         </a>
       </Centered>
@@ -39,18 +58,21 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
   const me = room.players.find((p) => p.id === youId)!;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-lg flex-col gap-4 p-4">
-      <header className="flex items-center justify-between">
-        <span className="font-black">
-          Mute <span className="text-[var(--accent)]">Point</span>
+    <main>
+      <header className="bar">
+        <strong>Mute Point</strong>
+        <span>
+          {me.name} {me.isHost ? "(Host)" : ""}
         </span>
-        <span className="text-sm text-[var(--muted)]">
-          {me.name} {me.isHost && "★ Host"} · {upper}
-        </span>
+        <span>{upper}</span>
+        <button onClick={() => send({ type: "leave", playerId: youId })}>Leave</button>
       </header>
+      {typeof window !== "undefined" && !window.isSecureContext && (
+        <p className="error">Microphone access on phones needs HTTPS. Open this Room over HTTPS to record.</p>
+      )}
 
       {error && (
-        <button className="panel px-4 py-2 text-left text-red-300" onClick={clearError}>
+        <button onClick={clearError}>
           {error} (tap to dismiss)
         </button>
       )}
@@ -62,13 +84,19 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
           {room.phase === "lobby" && <LobbyView room={room} youId={youId} send={send} />}
           {room.phase === "assign" && <AssignView room={room} youId={youId} send={send} />}
           {room.phase === "record" && (
-            <RecordView room={room} youId={youId} send={send} stream={stream!} delayMs={delayMs} setDelayMs={setDelayMs} />
+            <RecordView
+              room={room}
+              youId={youId}
+              playerKey={playerKey ?? ""}
+              send={send}
+              stream={stream!}
+              delayMs={delayMs}
+              setDelayMs={setDelayMs}
+            />
           )}
           {(room.phase === "watch" || room.phase === "cheer") && <CheerView room={room} youId={youId} send={send} />}
           {me.isHost && room.phase !== "lobby" && (
-            <button className="btn btn-danger" onClick={() => send({ type: "cancelDub" })}>
-              Cancel this Dub
-            </button>
+            <button onClick={() => send({ type: "cancelDub" })}>Cancel this Dub</button>
           )}
         </>
       )}
@@ -77,7 +105,24 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
 }
 
 function Centered({ children }: { children: React.ReactNode }) {
-  return <main className="flex min-h-screen flex-col items-center justify-center p-6 text-center">{children}</main>;
+  return <main>{children}</main>;
+}
+
+function HostKeyForm({ code, onSaved }: { code: string; onSaved: (key: string) => void }) {
+  const [key, setKey] = useState("");
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (key.trim()) onSaved(key.trim());
+      }}
+    >
+      <p>If you are the Host, enter the Host key from the device that created Room {code}.</p>
+      <input value={key} onChange={(e) => setKey(e.target.value)} aria-label="Host key" />
+      <button>Join as Host</button>
+    </form>
+  );
 }
 
 type Send = (a: Parameters<ReturnType<typeof useRoom>["send"]>[0]) => void;
@@ -91,11 +136,10 @@ function MicCheck({
   setStream: (s: MediaStream) => void;
   onDone: (ms: number) => void;
 }) {
-  const [status, setStatus] = useState("Turn your volume up. Three beeps will play so we can measure your microphone delay.");
+  const [status, setStatus] = useState("Three beeps will play so we can measure your microphone delay.");
   const [measured, setMeasured] = useState<number | null>(null);
   const ran = useRef(false);
 
-  // The beep test runs automatically once the Player view opens.
   useEffect(() => {
     if (ran.current) return;
     ran.current = true;
@@ -113,18 +157,16 @@ function MicCheck({
   }, [stream, setStream]);
 
   return (
-    <section className="panel flex flex-col gap-4 p-6 text-center">
-      <h2 className="text-xl font-bold">Microphone check</h2>
-      <p className="text-[var(--muted)]">{status}</p>
+    <section className="stack">
+      <h2>Microphone check</h2>
+      <p>{status}</p>
       {measured !== null && (
         <>
-          <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+          <label className="row">
             {measured} ms
-            <input type="range" min={0} max={600} value={measured} onChange={(e) => setMeasured(Number(e.target.value))} className="flex-1" />
+            <input type="range" min={0} max={600} value={measured} onChange={(e) => setMeasured(Number(e.target.value))} className="grow" />
           </label>
-          <button className="btn btn-primary" onClick={() => onDone(measured)}>
-            Continue
-          </button>
+          <button onClick={() => onDone(measured)}>Continue</button>
         </>
       )}
     </section>
@@ -134,67 +176,99 @@ function MicCheck({
 function LobbyView({ room, youId, send }: { room: Room; youId: string; send: Send }) {
   const me = room.players.find((p) => p.id === youId)!;
   const [clips, setClips] = useState<Clip[]>([]);
+  const [mine, setMine] = useState<StoredClip[]>([]);
   const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState<string | null>(null);
+  const hostKey = typeof localStorage !== "undefined" ? hostKeyFor(room.code) : "";
   useEffect(() => {
     fetch("/clips/index.json")
       .then((r) => r.json())
       .then((ids: string[]) => Promise.all(ids.map((id) => fetch(`/clips/${id}/clip.json`).then((r) => r.json()))))
       .then(setClips);
+    void createIndexedDbClipLibrary()
+      .list()
+      .then(setMine)
+      .catch(() => setMine([]));
   }, []);
 
   if (!me.isHost) {
     return (
-      <section className="panel flex flex-col gap-3 p-5">
-        <h2 className="text-lg font-bold">Waiting for the Host to pick a Clip</h2>
-        {room.lastDubClipId && <p className="text-sm text-[var(--muted)]">Last Round&apos;s Cheers are on the Host Screen.</p>}
-        <p className="text-sm text-[var(--muted)]">Suggest a Clip:</p>
+      <section className="stack">
+        <h2>Waiting for the Host to pick a Clip</h2>
+        <p>Suggest a Clip:</p>
         {clips.map((c) => (
-          <button key={c.id} className="btn justify-between" onClick={() => send({ type: "suggestClip", clipId: c.id })}>
+          <button key={c.id} onClick={() => send({ type: "suggestClip", clipId: c.id })}>
             {c.title}
-            {room.suggestions.some((s) => s.playerId === youId && s.clipId === c.id) && <span>✓</span>}
+            {c.ageRating === "16+" ? " · 16+" : ""}
+            {room.suggestions.some((s) => s.playerId === youId && s.clipId === c.id) ? " (suggested)" : ""}
           </button>
         ))}
       </section>
     );
   }
 
-  if (editing) return <ClipEditor code={room.code} onCancel={() => setEditing(false)} onReady={(clip) => send({ type: "pickClip", clip })} />;
+  if (editing) return <ClipEditor code={room.code} hostKey={hostKey} onCancel={() => setEditing(false)} onReady={(clip) => send({ type: "pickClip", clip })} />;
 
   return (
-    <section className="panel flex flex-col gap-3 p-5">
-      <h2 className="text-lg font-bold">Pick a Clip</h2>
-      <div className="flex gap-2">
-        <button
-          className={`btn flex-1 ${room.recordingMode === "together" ? "btn-primary" : ""}`}
-          onClick={() => send({ type: "setRecordingMode", mode: "together" })}
-        >
-          Together
+    <section className="stack">
+      <h2>Pick a Clip</h2>
+      <div className="row">
+        <button onClick={() => send({ type: "setRecordingMode", mode: "together" })}>
+          Together{room.recordingMode === "together" ? " (on)" : ""}
         </button>
-        <button
-          className={`btn flex-1 ${room.recordingMode === "inTurns" ? "btn-primary" : ""}`}
-          onClick={() => send({ type: "setRecordingMode", mode: "inTurns" })}
-        >
-          In Turns
+        <button onClick={() => send({ type: "setRecordingMode", mode: "inTurns" })}>
+          In Turns{room.recordingMode === "inTurns" ? " (on)" : ""}
         </button>
       </div>
+      <h3>Starter Set</h3>
       {clips.map((c) => {
         const suggestions = room.suggestions.filter((s) => s.clipId === c.id).length;
         return (
-          <button key={c.id} className="btn justify-between" onClick={() => send({ type: "pickClip", clip: c })}>
-            <span>{c.title}</span>
-            <span className="text-sm text-[var(--muted)]">
-              {suggestions > 0 && `${suggestions} suggested · `}
-              {c.roles.length} Roles
-            </span>
+          <button key={c.id} onClick={() => send({ type: "pickClip", clip: c })}>
+            {c.title} · {c.roles.length} Roles
+            {c.ageRating === "16+" ? " · 16+" : ""}
+            {suggestions > 0 ? ` · ${suggestions} suggested` : ""}
           </button>
         );
       })}
-      <button className="btn" onClick={() => clips.length && send({ type: "pickClip", clip: clips[Math.floor(Math.random() * clips.length)] })}>
-        🎲 Random Clip
+      <p className="muted">
+        Starter Set Clips come from freely licensed Blender Open Movies. Famous movie and streamer scenes are not included.
+        Save those on this device only if you have the right to use them.
+      </p>
+      {clips[0]?.credits && <p className="muted">{clips.map((c) => c.credits).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ")}</p>}
+      <h3>My Clips</h3>
+      {mine.length === 0 && <p className="muted">No saved Clips on this device yet.</p>}
+      {mine.map((entry) => (
+        <div key={entry.clip.id} className="row">
+          <button
+            className="grow"
+            disabled={picking === entry.clip.id}
+            onClick={async () => {
+              setPicking(entry.clip.id);
+              try {
+                send({ type: "pickClip", clip: await publishLibraryClip(room.code, hostKey, entry) });
+              } catch {
+                alert("Couldn't load that Clip into the Room.");
+              }
+              setPicking(null);
+            }}
+          >
+            {picking === entry.clip.id ? "Loading…" : entry.clip.title}
+          </button>
+          <button
+            onClick={async () => {
+              await createIndexedDbClipLibrary().remove(entry.clip.id);
+              setMine(await createIndexedDbClipLibrary().list());
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      ))}
+      <button onClick={() => clips.length && send({ type: "pickClip", clip: clips[Math.floor(Math.random() * clips.length)] })}>
+        Random Clip
       </button>
-      <button className="btn" onClick={() => setEditing(true)}>
-        Use my own video…
-      </button>
+      <button onClick={() => setEditing(true)}>Make a Clip</button>
     </section>
   );
 }
@@ -205,23 +279,19 @@ function AssignView({ room, youId, send }: { room: Room; youId: string; send: Se
   if (!me.isHost) {
     const mine = clip.roles.filter((r) => room.assignments[r.id] === youId);
     return (
-      <section className="panel p-5">
-        <h2 className="text-lg font-bold">{clip.title}</h2>
-        <p className="text-[var(--muted)]">The Host is assigning Roles.</p>
-        <p className="mt-3">
-          Your Roles: {mine.length ? mine.map((r) => r.name).join(", ") : "none yet, you're watching this Round"}
-        </p>
+      <section className="stack">
+        <h2>{clip.title}</h2>
+        <p>The Host is assigning Roles.</p>
+        <p>Your Roles: {mine.length ? mine.map((r) => r.name).join(", ") : "none yet, you're watching this Round"}</p>
       </section>
     );
   }
   return (
-    <section className="panel flex flex-col gap-3 p-5">
-      <h2 className="text-lg font-bold">Assign Roles for {clip.title}</h2>
+    <section className="stack">
+      <h2>Assign Roles for {clip.title}</h2>
       {clip.roles.map((role) => (
-        <label key={role.id} className="flex items-center justify-between gap-3">
-          <span className="font-bold" style={{ color: role.color }}>
-            {role.name}
-          </span>
+        <label key={role.id} className="row">
+          <span className="grow">{role.name}</span>
           <select
             value={room.assignments[role.id] ?? ""}
             onChange={(e) => send({ type: "assignRole", roleId: role.id, playerId: e.target.value || null })}
@@ -235,13 +305,9 @@ function AssignView({ room, youId, send }: { room: Room; youId: string; send: Se
           </select>
         </label>
       ))}
-      <div className="mt-2 flex gap-2">
-        <button className="btn" onClick={() => send({ type: "autoAssign" })}>
-          Auto-assign
-        </button>
-        <button className="btn btn-primary flex-1" onClick={() => send({ type: "startRecording" })}>
-          Start recording
-        </button>
+      <div className="row">
+        <button onClick={() => send({ type: "autoAssign" })}>Auto-assign</button>
+        <button onClick={() => send({ type: "startRecording" })}>Start recording</button>
       </div>
     </section>
   );
@@ -250,6 +316,7 @@ function AssignView({ room, youId, send }: { room: Room; youId: string; send: Se
 function RecordView({
   room,
   youId,
+  playerKey,
   send,
   stream,
   delayMs,
@@ -257,6 +324,7 @@ function RecordView({
 }: {
   room: Room;
   youId: string;
+  playerKey: string;
   send: Send;
   stream: MediaStream;
   delayMs: number;
@@ -264,74 +332,180 @@ function RecordView({
 }) {
   const clip = room.clip!;
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [guide, setGuide] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [nowMs, setNowMs] = useState(0);
-  const [recordError, setRecordError] = useState<string | null>(null);
   const recorder = useRef<Recorder | null>(null);
+  const analyser = useRef<AnalyserNode | null>(null);
+  const audioCtx = useRef<AudioContext | null>(null);
+  const abortTake = useRef(false);
+  const saving = useRef(false);
+  const stopAt = useRef<number | null>(null);
+  const capturing = useRef(false);
+  const [mode, setMode] = useState<"listen" | "ready" | "recording" | "saving">("listen");
+  const [nowMs, setNowMs] = useState(0);
+  const [original, setOriginal] = useState<number[]>([]);
+  const [live, setLive] = useState<number[] | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
 
   const mine = linesFor(room, youId);
   const line = currentLine(room, youId);
   const hasTake = line ? Boolean(room.takes[youId]?.[line.id]) : false;
-  const recordedCount = mine.filter((l) => room.takes[youId]?.[l.id]).length;
+  const lineIndex = line ? mine.findIndex((l) => l.id === line.id) : 0;
   const role = line ? clip.roles.find((r) => r.id === line.roleId) : undefined;
 
-  // Keep the video's sound muted under any assigned line unless the guide is on.
+  useEffect(() => {
+    const ctx = new AudioContext();
+    const source = ctx.createMediaStreamSource(stream);
+    const node = ctx.createAnalyser();
+    node.fftSize = 2048;
+    source.connect(node);
+    audioCtx.current = ctx;
+    analyser.current = node;
+    void ctx.resume();
+    return () => {
+      source.disconnect();
+      void ctx.close();
+    };
+  }, [stream]);
+
+  useEffect(() => {
+    if (!line) return;
+    let gone = false;
+    loadClipAudio(clip.videoUrl)
+      .then((buffer) => {
+        if (!gone) setOriginal(peaksForRange(buffer.getChannelData(0), buffer.sampleRate, line.startMs, line.endMs));
+      })
+      .catch(() => {
+        if (!gone) setOriginal([]);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [clip.videoUrl, line]);
+
+  useEffect(() => {
+    if (!line || hasTake) return;
+    void hearLine(line);
+    // Auto-play the original when a new Current Line appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [line?.id]);
+
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    const id = setInterval(() => {
-      const ms = v.currentTime * 1000;
-      setNowMs(ms);
-      // Mute only this Player's own lines; other Roles keep playing so they can react to them.
-      const myIds = new Set(mine.map((l) => l.id));
-      const inOwnLine = clip.lines.some((l) => myIds.has(l.id) && ms >= l.startMs && ms <= l.endMs);
-      v.volume = inOwnLine && !guide ? 0 : guide ? 0.25 : 1;
-    }, 50);
-    return () => clearInterval(id);
-  }, [clip, mine, guide]);
+    let frame = 0;
+    const stopIfNeeded = () => {
+      if (stopAt.current === null || v.currentTime * 1000 < stopAt.current) return false;
+      v.pause();
+      const endedAt = stopAt.current;
+      stopAt.current = null;
+      if (mode === "listen") setMode("ready");
+      return true;
+    };
+    const tick = () => {
+      setNowMs(v.currentTime * 1000);
+      if (!stopIfNeeded() && capturing.current && analyser.current) {
+        const t = line ? (v.currentTime * 1000 - line.startMs) / Math.max(1, line.endMs - line.startMs) : 0;
+        const level = levelFromAnalyser(analyser.current);
+        setLive((prev) => writeLevelAt(prev ?? Array.from({ length: original.length || 64 }, () => 0), t, level));
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    v.addEventListener("timeupdate", stopIfNeeded);
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      v.removeEventListener("timeupdate", stopIfNeeded);
+    };
+  }, [mode, line, delayMs, room.code, youId, original.length]);
 
-  function seekToLine() {
+  async function hearLine(target: Line) {
     const v = videoRef.current;
-    if (v && line) {
-      v.currentTime = Math.max(0, line.startMs - 1000) / 1000;
-      v.play().catch(() => {});
+    if (!v) return;
+    setMode("listen");
+    setLive(null);
+    v.muted = false;
+    v.volume = 1;
+    stopAt.current = target.endMs;
+    await seekVideo(v, target.startMs);
+    try {
+      await v.play();
+    } catch {
+      setMode("ready");
     }
   }
 
-  async function toggleRecord() {
+  async function startTake() {
     if (!line) return;
-    if (!recording) {
-      try {
-        recorder.current = startRecording(stream);
-      } catch {
-        setRecordError("Couldn't start recording. Check microphone access and reload.");
-        return;
-      }
-      setRecordError(null);
-      seekToLine();
-      setRecording(true);
+    if (hasTake) send({ type: "redoLine" });
+    const v = videoRef.current;
+    abortTake.current = false;
+    saving.current = false;
+    try {
+      recorder.current = startRecording(stream);
+    } catch {
+      setRecordError("Couldn't start recording. Check microphone access and reload.");
       return;
     }
-    setRecording(false);
-    setUploading(true);
-    videoRef.current?.pause();
-    const blob = await recorder.current!.stop();
-    try {
-      const url = await uploadTake(room.code, youId, line.id, blob);
-      send({ type: "submitTake", lineId: line.id, url, delayMs });
-    } catch {
-      alert("Upload failed. Try recording again.");
+    setRecordError(null);
+    capturing.current = true;
+    setLive(Array.from({ length: original.length || 64 }, () => 0));
+    setMode("recording");
+    void audioCtx.current?.resume();
+    if (v) {
+      v.muted = true;
+      v.volume = 0;
+      stopAt.current = line.endMs;
+      await seekVideo(v, line.startMs);
+      await v.play().catch(() => {});
     }
-    setUploading(false);
+  }
+
+  async function finishTake(_endedAt?: number) {
+    if (!line || !recorder.current || saving.current) return;
+    saving.current = true;
+    capturing.current = false;
+    setMode("saving");
+    videoRef.current?.pause();
+    stopAt.current = null;
+    const blob = await recorder.current.stop();
+    recorder.current = null;
+    setLive(null);
+    if (abortTake.current) {
+      setMode("ready");
+      return;
+    }
+    try {
+      const url = await uploadTake(room.code, youId, line.id, blob, playerKey);
+      send({ type: "submitTake", lineId: line.id, url, delayMs });
+      setMode("ready");
+      if (room.recordingMode === "together" && lineIndex === mine.length - 1) {
+        send({ type: "finishRecording" });
+      }
+    } catch {
+      setRecordError("Upload failed. Record the line again.");
+      setMode("ready");
+    }
+  }
+
+  async function redo() {
+    videoRef.current?.pause();
+    stopAt.current = null;
+    capturing.current = false;
+    setLive(null);
+    if (mode === "recording" && recorder.current) {
+      abortTake.current = true;
+      const blob = await recorder.current.stop();
+      recorder.current = null;
+      void blob;
+    }
+    if (hasTake) send({ type: "redoLine" });
+    setMode("ready");
   }
 
   if (room.done[youId] || (room.recordingMode === "together" && mine.length === 0)) {
     return (
-      <section className="panel p-5 text-center">
-        <h2 className="text-lg font-bold">{mine.length ? "You're done!" : "You're watching this Round"}</h2>
-        <p className="mt-2 text-[var(--muted)]">Waiting for everyone else…</p>
+      <section className="stack">
+        <h2>{mine.length ? "You're done!" : "You're watching this Round"}</h2>
+        <p>Waiting for everyone else…</p>
         <ProgressList room={room} />
       </section>
     );
@@ -339,88 +513,100 @@ function RecordView({
 
   if (!line) {
     return (
-      <section className="panel p-5 text-center">
-        <h2 className="text-lg font-bold">{room.recordingMode === "inTurns" ? "Waiting for your turn…" : "Finishing up…"}</h2>
+      <section className="stack">
+        <h2>{room.recordingMode === "inTurns" ? "Waiting for your turn…" : "Finishing up…"}</h2>
         <ProgressList room={room} />
       </section>
     );
   }
 
-  const progress = Math.max(0, Math.min(1, (nowMs - line.startMs) / (line.endMs - line.startMs)));
+  const playhead = Math.max(0, Math.min(1, (nowMs - line.startMs) / (line.endMs - line.startMs)));
+  const lastLine = lineIndex === mine.length - 1;
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="stack">
       <video
         ref={videoRef}
         src={clip.videoUrl}
-        className="w-full rounded-xl bg-black"
         playsInline
-        loop
-        autoPlay
-        onLoadedMetadata={(e) => {
-          // Start on the Current Line so the Player sees the right moment.
-          if (line) e.currentTarget.currentTime = Math.max(0, line.startMs - 1000) / 1000;
+        preload="metadata"
+        onLoadedMetadata={() => {
+          if (!hasTake) void hearLine(line);
         }}
       />
-      <div className="panel flex flex-col gap-3 p-4">
-        <div className="flex items-center justify-between text-sm text-[var(--muted)]">
-          <span style={{ color: role?.color }}>{role?.name}</span>
-          <span>
-            Line {recordedCount + (hasTake ? 0 : 1)} of {mine.length}
-          </span>
-        </div>
-        <p className="text-2xl font-bold leading-snug">{line.text}</p>
-        <div className="h-3 overflow-hidden rounded bg-white/10">
-          <div className="h-3 bg-[var(--accent)]" style={{ width: `${progress * 100}%` }} />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button className="btn" onClick={seekToLine}>
-            ↺ Replay line
-          </button>
-          <button className={`btn ${guide ? "btn-primary" : ""}`} onClick={() => setGuide(!guide)}>
-            Guide voice {guide ? "on" : "off"}
-          </button>
-        </div>
-        {recordError && <p className="text-sm text-red-300">{recordError}</p>}
-        {!hasTake ? (
-          <button className={`btn text-xl ${recording ? "btn-danger" : "btn-primary"}`} onClick={toggleRecord} disabled={uploading}>
-            {uploading ? "Saving…" : recording ? "■ Stop" : "● Record"}
-          </button>
+      <p className="row">
+        {role?.portrait && <img src={role.portrait} alt="" width={32} height={32} />}
+        <span>
+          {role?.name}: {line.text}
+        </span>
+      </p>
+      <Waveform original={original} live={mode === "recording" ? live : null} playhead={mode === "listen" || mode === "recording" ? playhead : 0} />
+      <p>
+        Line {lineIndex + 1} of {mine.length}
+      </p>
+      <p>
+        {mode === "listen"
+          ? "Listen to the original line."
+          : mode === "recording"
+            ? "Voicing this line. Press Stop when you finish, or hit Redo to start over."
+            : hasTake
+              ? "Take saved. You cannot hear it until the Dub."
+              : "Now voice the line."}
+      </p>
+      {recordError && <p className="error">{recordError}</p>}
+      <div className="row">
+        <button onClick={() => hearLine(line)} disabled={mode === "recording" || mode === "saving"}>
+          Hear clip again
+        </button>
+        {mode === "recording" ? (
+          <button onClick={() => finishTake()}>Stop</button>
         ) : (
-          <div className="flex gap-2">
-            <button className="btn flex-1" onClick={() => send({ type: "redoLine" })}>
-              Redo
-            </button>
-            {room.recordingMode === "together" && recordedCount === mine.length ? (
-              <button className="btn btn-primary flex-1" onClick={() => send({ type: "finishRecording" })}>
-                Done
-              </button>
-            ) : (
-              <button className="btn btn-primary flex-1" onClick={() => send({ type: "nextLine" })}>
-                Next line
-              </button>
-            )}
-          </div>
+          <button onClick={startTake} disabled={mode === "listen" || mode === "saving"}>
+            {mode === "saving" ? "Saving…" : "Record"}
+          </button>
         )}
-        <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
-          Mic delay {delayMs} ms
-          <input type="range" min={-200} max={600} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} className="flex-1" />
-        </label>
+        <button onClick={redo} disabled={mode === "listen" || mode === "saving" || (!hasTake && mode !== "recording")}>
+          Redo
+        </button>
+        {hasTake &&
+          (room.recordingMode === "together" && lastLine ? (
+            <button onClick={() => send({ type: "finishRecording" })}>Done</button>
+          ) : (
+            <button onClick={() => send({ type: "nextLine" })}>Next</button>
+          ))}
       </div>
+      <label className="row">
+        Mic delay {delayMs} ms
+        <input type="range" min={-200} max={600} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} className="grow" />
+      </label>
     </section>
   );
 }
 
+function seekVideo(video: HTMLVideoElement, startMs: number) {
+  const target = startMs / 1000;
+  if (Math.abs(video.currentTime - target) < 0.05) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      video.removeEventListener("seeked", done);
+      resolve();
+    };
+    video.addEventListener("seeked", done);
+    video.currentTime = target;
+    window.setTimeout(done, 400);
+  });
+}
+
 function ProgressList({ room }: { room: Room }) {
   return (
-    <ul className="mt-4 flex flex-col gap-1 text-left">
+    <ul className="stack">
       {room.players.map((p) => {
         const total = linesFor(room, p.id).length;
         const done = Object.keys(room.takes[p.id] ?? {}).length;
         return (
-          <li key={p.id} className="flex justify-between text-sm">
-            <span>{p.name}</span>
-            <span className="text-[var(--muted)]">{total === 0 ? "watching" : room.done[p.id] ? "done" : `${done}/${total}`}</span>
+          <li key={p.id} className="row">
+            <span className="grow">{p.name}</span>
+            <span>{total === 0 ? "watching" : room.done[p.id] ? "done" : `${done}/${total}`}</span>
           </li>
         );
       })}
@@ -431,238 +617,16 @@ function ProgressList({ room }: { room: Room }) {
 function CheerView({ room, youId, send }: { room: Room; youId: string; send: Send }) {
   const cheered = room.cheers[youId];
   return (
-    <section className="panel flex flex-col gap-3 p-5 text-center">
-      <h2 className="text-xl font-bold">{room.phase === "watch" ? "Watch the Host Screen!" : "Cheer your favourite!"}</h2>
-      <p className="text-sm text-[var(--muted)]">You can Cheer one other Player.</p>
-      <div className="grid grid-cols-2 gap-2">
-        {room.players
-          .filter((p) => p.id !== youId)
-          .map((p) => (
-            <button
-              key={p.id}
-              className={`btn ${cheered === p.id ? "btn-primary" : ""}`}
-              disabled={Boolean(cheered)}
-              onClick={() => send({ type: "cheer", targetId: p.id })}
-            >
-              👍 {p.name}
-            </button>
-          ))}
-      </div>
-    </section>
-  );
-}
-
-/** Room-only Clip editor: load a video, trim isn't destructive (lines outside are kept), mark lines, assign Roles. */
-function ClipEditor({ code, onReady, onCancel }: { code: string; onReady: (clip: Clip) => void; onCancel: () => void }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  const [durationMs, setDurationMs] = useState(0);
-  const [title, setTitle] = useState("My Clip");
-  const [roles, setRoles] = useState([{ id: "r1", name: "Role 1", color: "#f59e0b" }]);
-  const [lines, setLines] = useState<Clip["lines"]>([]);
-  const [markStart, setMarkStart] = useState<number | null>(null);
-  const [stem, setStem] = useState<File | null>(null);
-  const [trimStart, setTrimStart] = useState(0);
-  const [trimEnd, setTrimEnd] = useState<number | null>(null);
-  const [portraits, setPortraits] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const COLORS = ["#f59e0b", "#38bdf8", "#f472b6", "#a3e635", "#c084fc", "#fb7185", "#2dd4bf", "#facc15"];
-
-  function loadVideo(f: File) {
-    setFile(f);
-    setUrl(URL.createObjectURL(f));
-  }
-
-  async function importSubs(f: File) {
-    const { roles: r, lines: l } = cuesToClipParts(parseSubtitles(await f.text()));
-    if (r.length) setRoles(r);
-    setLines(l);
-  }
-
-  function mark() {
-    const ms = Math.round((videoRef.current?.currentTime ?? 0) * 1000);
-    if (markStart === null) return setMarkStart(ms);
-    const startMs = Math.min(markStart, ms);
-    const endMs = Math.max(markStart, ms);
-    setLines((ls) => [...ls, { id: `l${Date.now()}`, roleId: roles[0].id, startMs, endMs, text: "" }].sort((a, b) => a.startMs - b.startMs));
-    setMarkStart(null);
-  }
-
-  function grabPortrait(roleId: string) {
-    const v = videoRef.current;
-    if (!v) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = 160;
-    canvas.height = 90;
-    canvas.getContext("2d")!.drawImage(v, 0, 0, 160, 90);
-    setPortraits((p) => ({ ...p, [roleId]: canvas.toDataURL("image/webp", 0.85) }));
-  }
-
-  /** Preview the marked lines: play the video, muting the original under each line. */
-  function testPlay() {
-    const v = videoRef.current;
-    if (!v) return;
-    v.currentTime = trimStart / 1000;
-    v.play();
-    const id = setInterval(() => {
-      const ms = v.currentTime * 1000;
-      const inLine = lines.some((l) => ms >= l.startMs && ms <= l.endMs);
-      v.volume = stem ? 0 : inLine ? 0 : 1;
-      if (v.paused || (trimEnd !== null && ms >= trimEnd)) {
-        v.pause();
-        clearInterval(id);
-      }
-    }, 50);
-  }
-
-  async function upload(blob: Blob, name: string): Promise<string> {
-    const res = await fetch(`/api/rooms/${code}/media?name=${name}`, { method: "POST", body: blob });
-    if (!res.ok) throw new Error("Upload failed");
-    return (await res.json()).url;
-  }
-
-  async function finish() {
-    if (!file || !lines.length) return;
-    setBusy(true);
-    try {
-      const ext = file.name.split(".").pop()?.toLowerCase() || "mp4";
-      const videoUrl = await upload(file, `video-${Date.now()}.${ext}`);
-      const backing = stem ? { kind: "stem" as const, url: await upload(stem, `stem-${Date.now()}.${stem.name.split(".").pop()}`) } : { kind: "duck" as const };
-      onReady({
-        id: `room-${Date.now()}`,
-        title,
-        durationMs,
-        videoUrl,
-        backing,
-        roles: roles.map((r) => ({ ...r, portrait: portraits[r.id] })),
-        lines: lines.filter((l) => l.startMs >= trimStart && (trimEnd === null || l.endMs <= trimEnd)),
-        roomOnly: true,
-      });
-    } catch {
-      alert("Upload failed.");
-    }
-    setBusy(false);
-  }
-
-  return (
-    <section className="panel flex flex-col gap-3 p-5">
-      <h2 className="text-lg font-bold">Clip editor</h2>
-      {!url ? (
-        <label className="btn">
-          Choose a video (up to 5 minutes)
-          <input type="file" accept="video/*" hidden onChange={(e) => e.target.files?.[0] && loadVideo(e.target.files[0])} />
-        </label>
-      ) : (
-        <>
-          <video
-            ref={videoRef}
-            src={url}
-            controls
-            playsInline
-            className="w-full rounded-lg bg-black"
-            onLoadedMetadata={(e) => {
-              const d = Math.round(e.currentTarget.duration * 1000);
-              setDurationMs(d);
-              if (d > 5 * 60 * 1000) {
-                alert("Room-only Clips can be up to 5 minutes.");
-                setUrl(null);
-              }
-            }}
-          />
-          <input value={title} onChange={(e) => setTitle(e.target.value)} />
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-[var(--muted)]">Trim</span>
-            <button
-              className="btn"
-              onClick={() => setTrimStart(Math.round((videoRef.current?.currentTime ?? 0) * 1000))}
-            >
-              Start: {(trimStart / 1000).toFixed(1)} s
-            </button>
-            <button
-              className="btn"
-              onClick={() => setTrimEnd(Math.round((videoRef.current?.currentTime ?? 0) * 1000))}
-            >
-              End: {trimEnd === null ? "end of Clip" : `${(trimEnd / 1000).toFixed(1)} s`}
-            </button>
-            <span className="text-xs text-[var(--muted)]">Tap at the current playback position. Lines outside the trim are dropped.</span>
-          </div>
-          <label className="btn">
-            Import SRT or VTT subtitles
-            <input type="file" accept=".srt,.vtt" hidden onChange={(e) => e.target.files?.[0] && importSubs(e.target.files[0])} />
-          </label>
-          <div className="flex flex-col gap-2">
-            {roles.map((r, i) => (
-              <div key={r.id} className="flex gap-2">
-                <input
-                  className="flex-1"
-                  value={r.name}
-                  onChange={(e) => setRoles(roles.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
-                />
-                <button className="btn" onClick={() => grabPortrait(r.id)} title="Grab a portrait from the current frame">
-                  {portraits[r.id] ? <img src={portraits[r.id]} alt="" className="h-6 w-10 rounded object-cover" /> : "📷"}
-                </button>
-              </div>
-            ))}
-            {roles.length < 8 && (
-              <button
-                className="btn"
-                onClick={() => setRoles([...roles, { id: `r${roles.length + 1}`, name: `Role ${roles.length + 1}`, color: COLORS[roles.length] }])}
-              >
-                + Add Role
-              </button>
-            )}
-          </div>
-          <button className={`btn ${markStart !== null ? "btn-primary" : ""}`} onClick={mark}>
-            {markStart === null ? "Mark line start" : `Mark line end (started at ${(markStart / 1000).toFixed(1)} s)`}
+    <section className="stack">
+      <h2>{room.phase === "watch" ? "Watch the Host Screen" : "Cheer one other Player"}</h2>
+      {room.players
+        .filter((p) => p.id !== youId)
+        .map((p) => (
+          <button key={p.id} disabled={Boolean(cheered)} onClick={() => send({ type: "cheer", targetId: p.id })}>
+            Cheer {p.name}
+            {cheered === p.id ? " (sent)" : ""}
           </button>
-          <ul className="flex max-h-64 flex-col gap-2 overflow-auto">
-            {lines.map((l, i) => (
-              <li key={l.id} className="flex flex-col gap-1 rounded bg-white/5 p-2 text-sm">
-                <div className="flex gap-2">
-                  <span className="text-[var(--muted)]">
-                    {(l.startMs / 1000).toFixed(1)}–{(l.endMs / 1000).toFixed(1)} s
-                  </span>
-                  <select
-                    value={l.roleId}
-                    onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, roleId: e.target.value } : x)))}
-                  >
-                    {roles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="ml-auto" onClick={() => setLines(lines.filter((_, j) => j !== i))}>
-                    ✕
-                  </button>
-                </div>
-                <input
-                  value={l.text}
-                  placeholder="What the line says"
-                  onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
-                />
-              </li>
-            ))}
-          </ul>
-          <button className="btn" onClick={testPlay} disabled={!lines.length}>
-            ▶ Test-play the Clip
-          </button>
-          <label className="btn">
-            {stem ? `Music track: ${stem.name}` : "Optional: upload a music-only track"}
-            <input type="file" accept="audio/*" hidden onChange={(e) => setStem(e.target.files?.[0] ?? null)} />
-          </label>
-          <p className="text-xs text-[var(--muted)]">Without a music track, the original sound is muted under each line.</p>
-        </>
-      )}
-      <div className="flex gap-2">
-        <button className="btn" onClick={onCancel}>
-          Back
-        </button>
-        <button className="btn btn-primary flex-1" onClick={finish} disabled={!file || !lines.length || busy}>
-          {busy ? "Uploading…" : "Use this Clip"}
-        </button>
-      </div>
+        ))}
     </section>
   );
 }

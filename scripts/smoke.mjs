@@ -4,17 +4,21 @@ import fs from "node:fs";
 
 const base = "http://localhost:3000";
 const { code, hostKey } = await (await fetch(`${base}/api/rooms`, { method: "POST" })).json();
-const clip = JSON.parse(fs.readFileSync("public/clips/the-last-donut/clip.json", "utf8"));
+const clip = JSON.parse(fs.readFileSync("public/clips/tos-bridge/clip.json", "utf8"));
 
 function client(hello) {
   const ws = new WebSocket("ws://localhost:3000/ws");
-  const c = { ws, state: null, youId: null, waiters: [] };
-  ws.on("open", () => ws.send(JSON.stringify(hello)));
+  const c = { ws, state: null, youId: null, playerKey: hello.playerKey ?? crypto.randomUUID(), waiters: [] };
+  ws.on("open", () => ws.send(JSON.stringify(hello.type === "join" ? { ...hello, playerKey: c.playerKey } : hello)));
   ws.on("message", (raw) => {
     const m = JSON.parse(raw.toString());
     if (m.type === "error") throw new Error(m.error);
-    c.state = m.room;
-    c.youId = m.youId;
+    if (m.type === "welcome") {
+      c.youId = m.playerId;
+      c.playerKey = m.playerKey;
+    }
+    if (m.room) c.state = m.room;
+    if (m.youId) c.youId = m.youId;
     c.waiters.splice(0).forEach((w) => w());
   });
   c.until = (pred) =>
@@ -26,7 +30,7 @@ function client(hello) {
   return c;
 }
 
-const screen = client({ type: "hostScreen", code });
+const screen = client({ type: "hostScreen", code, hostKey });
 await screen.until(() => true);
 const host = client({ type: "join", code, name: "Host", hostKey });
 await host.until((r) => r.players.length === 1);
@@ -43,8 +47,10 @@ for (const c of [host, pal]) {
   for (const line of lines) {
     const res = await fetch(`${base}/api/rooms/${code}/takes?player=${c.youId}&line=${line.id}`, {
       method: "POST",
+      headers: { "content-type": "audio/webm", "x-player-key": c.playerKey },
       body: Buffer.from("fake"),
     });
+    if (!res.ok) throw new Error(`upload failed: ${res.status} ${await res.text()}`);
     const { url } = await res.json();
     c.act({ type: "submitTake", lineId: line.id, url, delayMs: 30 });
     await c.until((r) => r.takes[c.youId]?.[line.id]);
@@ -60,7 +66,16 @@ pal.act({ type: "cheer", targetId: host.youId });
 screen.act({ type: "dubEnded" });
 await screen.until((r) => r.phase === "lobby");
 console.log("back in lobby; cheers:", screen.state.players.map((p) => `${p.name}=${p.cheers}`).join(" "));
+const palKey = pal.playerKey;
+const palId = pal.youId;
 pal.ws.close();
+await new Promise((r) => setTimeout(r, 400));
+if (screen.state.phase === "closed") throw new Error("Room closed during reconnect grace");
+const pal2 = client({ type: "join", code, name: "Pal", playerKey: palKey });
+await pal2.until((r) => r.players.some((p) => p.id === palId));
+console.log("reconnected Pal as", pal2.youId);
+pal2.ws.close();
+await new Promise((r) => setTimeout(r, 21000));
 await screen.until((r) => r.phase === "closed");
 console.log("closed after leave:", JSON.stringify(screen.state.closed));
 process.exit(0);

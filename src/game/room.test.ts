@@ -27,7 +27,7 @@ function assignedRoom(): Room {
 }
 
 function take(lineId: string): Action {
-  return { type: "submitTake", lineId, url: `/takes/${lineId}`, delayMs: 40 };
+  return { type: "submitTake", lineId, url: `/media/takes/WXYZ/${lineId}.webm`, delayMs: 40 };
 }
 
 describe("Room", () => {
@@ -83,6 +83,18 @@ describe("Picking a Clip and assigning Roles", () => {
     expect(expectError(room, "h", { type: "pickClip", clip: empty })).toMatch(/missing/);
   });
 
+  test("a Clip with a remote video URL is rejected", () => {
+    const room = createRoom("WXYZ", { id: "h", name: "Host" });
+    const remote = { ...testClip, videoUrl: "https://example.com/movie.mp4" };
+    expect(expectError(room, "h", { type: "pickClip", clip: remote })).toMatch(/missing/);
+  });
+
+  test("a Room-only Clip from another Room is rejected", () => {
+    const room = createRoom("WXYZ", { id: "h", name: "Host" });
+    const other = { ...testClip, id: "room-1", videoUrl: "/media/rooms/ABCD/video.mp4", roomOnly: true };
+    expect(expectError(room, "h", { type: "pickClip", clip: other })).toMatch(/missing/);
+  });
+
   test("Recording Mode cannot change once recording starts", () => {
     const room = run(assignedRoom(), "h", { type: "startRecording" });
     expect(expectError(room, "h", { type: "setRecordingMode", mode: "inTurns" })).toMatch(/before recording/);
@@ -129,7 +141,7 @@ describe("Together mode recording", () => {
     expect(currentLine(room, "h")?.id).toBe("l3");
     expect(expectError(room, "h", take("l1"))).toMatch(/Current Line/);
     room = run(room, "h", take("l3"));
-    expect(room.takes.h.l1.url).toBe("/takes/l1");
+    expect(room.takes.h.l1.url).toBe("/media/takes/WXYZ/l1.webm");
   });
 
   test("redoLine clears only the Current Line's Take", () => {
@@ -260,5 +272,10 @@ describe("Watching, Cheering, and the next Round", () => {
 
   test("a Player cannot cancel a Dub", () => {
     expect(expectError(watchedRoom(), "p", { type: "cancelDub" })).toMatch(/Host/);
+  });
+
+  test("a Take URL outside the Room media folder is rejected", () => {
+    const room = run(assignedRoom(), "h", { type: "startRecording" });
+    expect(expectError(room, "h", { type: "submitTake", lineId: "l1", url: "/tmp/steal.webm", delayMs: 10 })).toMatch(/URL/);
   });
 });

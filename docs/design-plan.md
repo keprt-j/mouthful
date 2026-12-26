@@ -17,9 +17,9 @@ A free, browser-based dubbing party game for 2–8 friends, inspired by The Choi
 
 1. **Pick a Clip.** The Host picks from the Starter Set or loads a Room-only Clip. Players can suggest Clips, and there is a random option.
 2. **Assign Roles.** Roles are assigned automatically. The Host can swap them, give one Player several Roles, or leave a Role unassigned so its original audio plays.
-3. **Record.** The Host picks the Recording Mode; Together is the default.
-   - Each Player's device plays the Clip with their lines muted, plus a karaoke timing bar. The original voice can play quietly as an optional guide.
-   - Lines are recorded one after another in story order. The Player can redo only the Current Line, without hearing it back, then moves on.
+3. **Record.** The Host picks the Recording Mode; Together is the default. Recording is standard Dub Mode, clip by clip, not a live karaoke pass.
+   - The original line plays first. Hear clip again replays it. Then the Player presses Record and voices the line against a matching waveform.
+   - Redo restarts the Current Line's take and does not replay the original. Next moves on. Takes stay hidden until the Dub.
    - Done is available only once every line the Player voices has a Take.
    - The Host Screen shows only each Player's progress.
    - Players who finish early see a waiting screen with everyone's progress.

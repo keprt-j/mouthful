@@ -5,7 +5,7 @@ export const testClip: Clip = {
   id: "clip-test",
   title: "Test Scene",
   durationMs: 12000,
-  videoUrl: "/clips/test.mp4",
+  videoUrl: "/clips/clip-test/video.mp4",
   backing: { kind: "duck" },
   roles: [
     { id: "a", name: "Ada", color: "#f59e0b" },

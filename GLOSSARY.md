@@ -43,7 +43,7 @@ A single recording of one line by one Player.
 _Avoid_: Recording, attempt
 
 **Current Line**:
-The one line a Player is recording right now. A Player records their lines one after another in story order, can redo only the Current Line without hearing it back, and can press Done only once every line they voice has a Take.
+The one line a Player is recording right now. The original line plays first, then the Player voices it. Hear clip again replays the original. Redo restarts the Player's take without replaying the original. Takes stay hidden until the Dub. Done is available only once every line the Player voices has a Take.
 _Avoid_: Active line, selected line
 
 **Dub**:
@@ -65,8 +65,12 @@ The Clips that ship with the game, all from freely licensed sources.
 _Avoid_: Default pack, built-in clips
 
 **Room-only Clip**:
-A Clip the Host loads from their own video file for one Room. It is never kept after the Room ends.
+A Clip the Host loads from their own video file for one Room. The Room copy is deleted when the Room ends.
 _Avoid_: Custom clip, upload
+
+**My Clips**:
+Clips saved on this device from the Clip editor. They stay until the Host deletes them, and a copy is loaded into a Room when picked.
+_Avoid_: Pack, library folder
 
 **Workshop**:
 The public, in-app library where people share Clips.

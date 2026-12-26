@@ -1,0 +1,133 @@
+{
+  "id": "ed-safe",
+  "title": "Elephants Dream: Perfectly Safe",
+  "durationMs": 56000,
+  "videoUrl": "/clips/ed-safe/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Proog",
+      "color": "#e0a100",
+      "portrait": "/clips/ed-safe/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Emo",
+      "color": "#1f8a84",
+      "portrait": "/clips/ed-safe/r2.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 1000,
+      "endMs": 4130,
+      "text": "At the left we can see\u2026"
+    },
+    {
+      "id": "l2",
+      "roleId": "r1",
+      "startMs": 4130,
+      "endMs": 6500,
+      "text": "At the right we can see the\u2014"
+    },
+    {
+      "id": "l3",
+      "roleId": "r1",
+      "startMs": 6500,
+      "endMs": 7980,
+      "text": "\u2026the head-snarlers."
+    },
+    {
+      "id": "l4",
+      "roleId": "r1",
+      "startMs": 7980,
+      "endMs": 10550,
+      "text": "Everything is safe\u2026 Perfectly safe."
+    },
+    {
+      "id": "l5",
+      "roleId": "r1",
+      "startMs": 10550,
+      "endMs": 11770,
+      "text": "Emo?"
+    },
+    {
+      "id": "l6",
+      "roleId": "r1",
+      "startMs": 12120,
+      "endMs": 13220,
+      "text": "Emo?"
+    },
+    {
+      "id": "l7",
+      "roleId": "r1",
+      "startMs": 14620,
+      "endMs": 16104,
+      "text": "Watch out!"
+    },
+    {
+      "id": "l8",
+      "roleId": "r1",
+      "startMs": 32560,
+      "endMs": 34260,
+      "text": "Are you hurt?"
+    },
+    {
+      "id": "l9",
+      "roleId": "r2",
+      "startMs": 37990,
+      "endMs": 40200,
+      "text": "I don't think so. You?"
+    },
+    {
+      "id": "l10",
+      "roleId": "r1",
+      "startMs": 41520,
+      "endMs": 43090,
+      "text": "I'm OK."
+    },
+    {
+      "id": "l11",
+      "roleId": "r1",
+      "startMs": 43090,
+      "endMs": 47110,
+      "text": "Get up, Emo! It's not safe here."
+    },
+    {
+      "id": "l12",
+      "roleId": "r1",
+      "startMs": 48030,
+      "endMs": 49220,
+      "text": "Let's go."
+    },
+    {
+      "id": "l13",
+      "roleId": "r2",
+      "startMs": 49220,
+      "endMs": 51190,
+      "text": "What's next?"
+    },
+    {
+      "id": "l14",
+      "roleId": "r1",
+      "startMs": 51190,
+      "endMs": 52960,
+      "text": "You'll see!"
+    },
+    {
+      "id": "l15",
+      "roleId": "r1",
+      "startMs": 53680,
+      "endMs": 54840,
+      "text": "You'll see!"
+    }
+  ],
+  "credits": "Elephants Dream, (CC) Blender Foundation | orange.blender.org, CC BY 2.5",
+  "license": "CC BY",
+  "ageRating": "all"
+}

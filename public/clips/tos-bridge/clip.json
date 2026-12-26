@@ -1,0 +1,91 @@
+{
+  "id": "tos-bridge",
+  "title": "Tears of Steel: The Bridge",
+  "durationMs": 23500,
+  "videoUrl": "/clips/tos-bridge/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Celia",
+      "color": "#1f8a84",
+      "portrait": "/clips/tos-bridge/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Thom",
+      "color": "#e0a100",
+      "portrait": "/clips/tos-bridge/r2.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 500,
+      "endMs": 2000,
+      "text": "You're a jerk, Thom."
+    },
+    {
+      "id": "l2",
+      "roleId": "r2",
+      "startMs": 2500,
+      "endMs": 4500,
+      "text": "Look Celia, we have to follow our passions;"
+    },
+    {
+      "id": "l3",
+      "roleId": "r2",
+      "startMs": 4500,
+      "endMs": 8000,
+      "text": "...you have your robotics, and I just want to be awesome in space."
+    },
+    {
+      "id": "l4",
+      "roleId": "r1",
+      "startMs": 8300,
+      "endMs": 11500,
+      "text": "Why don't you just admit that you're freaked out by my robot hand?"
+    },
+    {
+      "id": "l5",
+      "roleId": "r1",
+      "startMs": 12000,
+      "endMs": 13500,
+      "text": "I'm not freaked out by- it's..."
+    },
+    {
+      "id": "l6",
+      "roleId": "r1",
+      "startMs": 14500,
+      "endMs": 15500,
+      "text": "...alright! Fine!"
+    },
+    {
+      "id": "l7",
+      "roleId": "r1",
+      "startMs": 15500,
+      "endMs": 18500,
+      "text": "I'm freaked out! I have nightmares that I'm being chased..."
+    },
+    {
+      "id": "l8",
+      "roleId": "r1",
+      "startMs": 18500,
+      "endMs": 19500,
+      "text": "...by these giant robotic claws of death..."
+    },
+    {
+      "id": "l9",
+      "roleId": "r1",
+      "startMs": 19700,
+      "endMs": 22500,
+      "text": "Whatever, Thom. We're done."
+    }
+  ],
+  "credits": "Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0",
+  "license": "CC BY",
+  "ageRating": "all"
+}

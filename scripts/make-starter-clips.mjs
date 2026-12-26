@@ -1,9 +1,14 @@
-// Builds the Starter Set: original scenes written for Mute Point, voiced with the
-// macOS `say` speech synthesizer (a non-generative tool) and drawn with ffmpeg.
-// Run with `npm run clips` on a Mac. Output: public/clips/<id>/{video.mp4,clip.json}
+// Legacy helper that built placeholder Starter Set scenes with macOS `say`.
+// The shipped Starter Set is now trimmed from CC Blender open movies in public/clips.
+// Running this script would overwrite that set, so it exits unless FORCE_SAY_CLIPS=1.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+
+if (process.env.FORCE_SAY_CLIPS !== "1") {
+  console.error("Starter Set clips are CC Blender trims in public/clips. Set FORCE_SAY_CLIPS=1 to rebuild the old say placeholders.");
+  process.exit(1);
+}
 
 const OUT = path.resolve("public/clips");
 const TMP = path.resolve(".data/clip-build");

@@ -13,7 +13,7 @@ export async function renderDub(dub: Dub): Promise<Blob> {
   const { clip, assignments, takes } = dub;
   const video = document.createElement("video");
   video.src = clip.videoUrl;
-  video.crossOrigin = "anonymous";
+  video.crossOrigin = "use-credentials";
   video.muted = true;
   video.playsInline = true;
   await new Promise((resolve, reject) => {

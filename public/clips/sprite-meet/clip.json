@@ -1,0 +1,124 @@
+{
+  "id": "sprite-meet",
+  "title": "Sprite Fright: Peppermint Tea",
+  "durationMs": 68000,
+  "videoUrl": "/clips/sprite-meet/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Rex",
+      "color": "#c46b2c",
+      "portrait": "/clips/sprite-meet/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Jay",
+      "color": "#b42318",
+      "portrait": "/clips/sprite-meet/r2.jpg"
+    },
+    {
+      "id": "r3",
+      "name": "Phil",
+      "color": "#e0a100",
+      "portrait": "/clips/sprite-meet/r3.jpg"
+    },
+    {
+      "id": "r4",
+      "name": "Elder Sprite",
+      "color": "#1f8a84",
+      "portrait": "/clips/sprite-meet/r4.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 0,
+      "endMs": 5120,
+      "text": "Absolutely bloody adorable. I bet we'll make a fortune if we catch one of those things."
+    },
+    {
+      "id": "l2",
+      "roleId": "r3",
+      "startMs": 5600,
+      "endMs": 11760,
+      "text": "We'd be famous. Get on MTV. I wonder what they taste like. We really shouldn't disrupt the habitat."
+    },
+    {
+      "id": "l3",
+      "roleId": "r1",
+      "startMs": 12160,
+      "endMs": 15040,
+      "text": "Right. Sure, sure."
+    },
+    {
+      "id": "l4",
+      "roleId": "r4",
+      "startMs": 15920,
+      "endMs": 20000,
+      "text": "Greetings. Welcome, friends. I'll be right down."
+    },
+    {
+      "id": "l5",
+      "roleId": "r4",
+      "startMs": 26160,
+      "endMs": 30000,
+      "text": "Could I interest you in some peppermint tea?"
+    },
+    {
+      "id": "l6",
+      "roleId": "r2",
+      "startMs": 30000,
+      "endMs": 31200,
+      "text": "What are you guys?"
+    },
+    {
+      "id": "l6b",
+      "roleId": "r4",
+      "startMs": 31200,
+      "endMs": 33840,
+      "text": "We are sprites. We bring balance to the forest."
+    },
+    {
+      "id": "l7",
+      "roleId": "r4",
+      "startMs": 34320,
+      "endMs": 36320,
+      "text": "We take care of the animals."
+    },
+    {
+      "id": "l8",
+      "roleId": "r3",
+      "startMs": 46640,
+      "endMs": 50640,
+      "text": "Hey, little mushroom geezer. You cool with us camping here for the night?"
+    },
+    {
+      "id": "l9",
+      "roleId": "r4",
+      "startMs": 51440,
+      "endMs": 55840,
+      "text": "Absolutely. A friend of the forest is a friend of the sprites."
+    },
+    {
+      "id": "l10",
+      "roleId": "r2",
+      "startMs": 57520,
+      "endMs": 62400,
+      "text": "Maybe it was just ketchup or something. Like red paint."
+    },
+    {
+      "id": "l11",
+      "roleId": "r1",
+      "startMs": 63360,
+      "endMs": 67920,
+      "text": "Yeah, maybe they were just painting their little hats or something."
+    }
+  ],
+  "credits": "Sprite Fright, (CC) Blender Foundation | studio.blender.org, CC BY",
+  "license": "CC BY",
+  "ageRating": "all"
+}

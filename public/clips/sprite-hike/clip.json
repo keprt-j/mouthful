@@ -1,0 +1,152 @@
+{
+  "id": "sprite-hike",
+  "title": "Sprite Fright: Mr. Snail",
+  "durationMs": 55416,
+  "videoUrl": "/clips/sprite-hike/video.mp4",
+  "backing": {
+    "kind": "duck"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "name": "Ellie",
+      "color": "#1f8a84",
+      "portrait": "/clips/sprite-hike/r1.jpg"
+    },
+    {
+      "id": "r2",
+      "name": "Jay",
+      "color": "#b42318",
+      "portrait": "/clips/sprite-hike/r2.jpg"
+    },
+    {
+      "id": "r3",
+      "name": "Phil",
+      "color": "#e0a100",
+      "portrait": "/clips/sprite-hike/r3.jpg"
+    },
+    {
+      "id": "r4",
+      "name": "Rex",
+      "color": "#c46b2c",
+      "portrait": "/clips/sprite-hike/r4.jpg"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "roleId": "r1",
+      "startMs": 575,
+      "endMs": 2658,
+      "text": "Hello, Mr. Snail!"
+    },
+    {
+      "id": "l2",
+      "roleId": "r1",
+      "startMs": 2658,
+      "endMs": 5533,
+      "text": "Aw, you cute little cornu aspersum."
+    },
+    {
+      "id": "l3",
+      "roleId": "r1",
+      "startMs": 5533,
+      "endMs": 8325,
+      "text": "Latin name bonus-points!"
+    },
+    {
+      "id": "l4",
+      "roleId": "r2",
+      "startMs": 11575,
+      "endMs": 14033,
+      "text": "Can't believe we got stuck with the tree hugger."
+    },
+    {
+      "id": "l5",
+      "roleId": "r2",
+      "startMs": 14033,
+      "endMs": 17867,
+      "text": "If I have to hear the latin name for one more animal, I swear I'm gonna kill her."
+    },
+    {
+      "id": "l6",
+      "roleId": "r2",
+      "startMs": 17867,
+      "endMs": 22742,
+      "text": "Relax, Sugar Buns. While she does all the work we'll have all the fun."
+    },
+    {
+      "id": "l7",
+      "roleId": "r3",
+      "startMs": 22742,
+      "endMs": 25783,
+      "text": "Yeah! And get wasted out of our minds!"
+    },
+    {
+      "id": "l8",
+      "roleId": "r4",
+      "startMs": 25783,
+      "endMs": 27450,
+      "text": "Way ahead of you, man."
+    },
+    {
+      "id": "l9",
+      "roleId": "r1",
+      "startMs": 27450,
+      "endMs": 31825,
+      "text": "C'mon, team! We mustn't dilly-dally when there's so much nature to see!"
+    },
+    {
+      "id": "l10",
+      "roleId": "r1",
+      "startMs": 31825,
+      "endMs": 36867,
+      "text": "I was thinking we should call our class project, \"Fungis in a Forest!\""
+    },
+    {
+      "id": "l11",
+      "roleId": "r1",
+      "startMs": 36867,
+      "endMs": 39367,
+      "text": "Get it? Because we're a group of fun guys."
+    },
+    {
+      "id": "l12",
+      "roleId": "r1",
+      "startMs": 39367,
+      "endMs": 40867,
+      "text": "And also fungis which-"
+    },
+    {
+      "id": "l13",
+      "roleId": "r1",
+      "startMs": 40867,
+      "endMs": 45658,
+      "text": "Shush! That's a yellow wagtail. And she's in distress!"
+    },
+    {
+      "id": "l14",
+      "roleId": "r1",
+      "startMs": 45950,
+      "endMs": 49533,
+      "text": "There, there, my little motacilla flava."
+    },
+    {
+      "id": "l15",
+      "roleId": "r1",
+      "startMs": 50992,
+      "endMs": 53242,
+      "text": "Oh! Look at her go!"
+    },
+    {
+      "id": "l16",
+      "roleId": "r1",
+      "startMs": 53575,
+      "endMs": 54700,
+      "text": "Wow!"
+    }
+  ],
+  "credits": "Sprite Fright, (CC) Blender Foundation | studio.blender.org, CC BY",
+  "license": "CC BY",
+  "ageRating": "16+"
+}
