@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { testClip } from "../game/fixtures";
-import { createRoomService } from "./live";
+import { createRoomService, writeUpload } from "./live";
 
 const dirs: string[] = [];
 
@@ -209,5 +210,36 @@ describe("live Room", () => {
     expect(rooms.canRead(code, host.playerKey)).toBe(true);
     expect(rooms.canRead(code, hostKey)).toBe(true);
     expect(rooms.canRead(code, "nope")).toBe(false);
+  });
+});
+
+describe("saving an upload", () => {
+  const folder = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mouthful-"));
+    dirs.push(dir);
+    return dir;
+  };
+
+  test("writes it whole as it arrives", async () => {
+    const file = path.join(folder(), "video.mp4");
+    expect(await writeUpload(Readable.from([Buffer.from("one "), Buffer.from("two")]), file, 100)).toBeNull();
+    expect(fs.readFileSync(file, "utf8")).toBe("one two");
+  });
+
+  test("leaves nothing behind, and keeps the earlier file, when it is too large, empty or cut off", async () => {
+    const dir = folder();
+    const file = path.join(dir, "video.mp4");
+    fs.writeFileSync(file, "earlier");
+    const cutOff = Readable.from(
+      (async function* () {
+        yield Buffer.from("half");
+        throw new Error("aborted");
+      })(),
+    );
+    expect(await writeUpload(Readable.from([Buffer.alloc(60), Buffer.alloc(60)]), file, 100)).toMatch(/too large/);
+    expect(await writeUpload(Readable.from([]), file, 100)).toMatch(/empty/);
+    expect(await writeUpload(cutOff, file, 100)).toBe("Upload failed.");
+    expect(fs.readdirSync(dir)).toEqual(["video.mp4"]);
+    expect(fs.readFileSync(file, "utf8")).toBe("earlier");
   });
 });

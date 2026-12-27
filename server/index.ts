@@ -12,7 +12,7 @@ import next from "next";
 import { WebSocketServer, WebSocket } from "ws";
 import { parseAction } from "../src/server/actions";
 import { roomForViewer } from "../src/game/view";
-import { createRoomService, MAX_MEDIA_BYTES, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
+import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
@@ -66,7 +66,9 @@ function json(res: ServerResponse, status: number, body: unknown, extra?: Record
 }
 
 function ipOf(req: IncomingMessage): string {
-  return req.socket.remoteAddress ?? "unknown";
+  // Railway's proxy makes every request, and names the real sender here. Anywhere else, anyone could fake this header.
+  const real = process.env.RAILWAY_ENVIRONMENT ? header(req, "x-real-ip") : "";
+  return real || (req.socket.remoteAddress ?? "unknown");
 }
 
 function rateLimited(req: IncomingMessage, max = 40, windowMs = 10_000): boolean {
@@ -270,8 +272,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
       return json(res, 400, { error: "Clip music must be audio." }), true;
     }
     try {
-      const bytes = await readBody(req, MAX_MEDIA_BYTES);
-      const uploaded = await service.uploadClipMedia(code, player, header(req, "x-player-key"), clipId, part, bytes, type);
+      const uploaded = await service.uploadClipMedia(code, player, header(req, "x-player-key"), clipId, part, req, type);
       if ("error" in uploaded) return json(res, 400, { error: uploaded.error }), true;
       json(res, 200, { url: uploaded.url });
     } catch (err) {

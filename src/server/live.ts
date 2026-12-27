@@ -4,7 +4,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes, randomInt } from "node:crypto";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { CHEER_MS, apply, createRoom, currentLine, roomClipMedia } from "../game/room";
 import type { Action, Room } from "../game/types";
 
@@ -88,7 +90,7 @@ export interface RoomService {
     playerKey: string,
     clipId: string,
     part: "video" | "stem",
-    bytes: Buffer,
+    body: Buffer | Readable,
     contentType: string,
   ): Promise<ClipMediaUpload>;
   clipFile(code: string, clipId: string, name: string): string;
@@ -369,18 +371,17 @@ export function createRoomService(opts: {
     takeFile(code, name) {
       return path.join(opts.takesDir, code, name);
     },
-    async uploadClipMedia(code, playerId, playerKey, clipId, part, bytes, contentType) {
+    async uploadClipMedia(code, playerId, playerKey, clipId, part, body, contentType) {
       const live = liveOf(code);
       if (!live) return { error: "No Room with that code." };
       const denied = canUploadClip(live, playerId, playerKey, clipId);
       if (denied) return { error: denied };
-      if (!bytes.length) return { error: "Upload was empty." };
-      if (bytes.length > MAX_MEDIA_BYTES) return { error: "Upload too large." };
       const ext = clipExt(part, contentType);
       const dir = path.join(opts.mediaDir, code, clipId);
       await fs.promises.mkdir(dir, { recursive: true });
       const name = `${part}${ext}`;
-      await fs.promises.writeFile(path.join(dir, name), bytes);
+      const failed = await writeUpload(body, path.join(dir, name), MAX_MEDIA_BYTES);
+      if (failed) return { error: failed };
       return { url: `/media/rooms/${code}/${clipId}/${name}` };
     },
     clipFile(code, clipId, name) {
@@ -412,6 +413,29 @@ function validateTake(live: LiveRoom, actorId: string, action: Extract<Action, {
   if (!/^[A-Za-z0-9._-]+$/.test(name)) return "Take URL is invalid.";
   if (!name.startsWith(`${actorId}-`)) return "Take URL is invalid.";
   return null;
+}
+
+/** Straight to disk, because a few videos held in memory at once would sink a small server. The file only takes its name once it is whole. */
+export async function writeUpload(body: Buffer | Readable, file: string, limit: number): Promise<string | null> {
+  const part = `${file}.${randomUUID()}.part`;
+  let size = 0;
+  const count = async function* (source: AsyncIterable<Buffer>) {
+    for await (const chunk of source) {
+      size += chunk.length;
+      if (size > limit) throw new Error("Upload too large.");
+      yield chunk;
+    }
+  };
+  try {
+    await pipeline(Buffer.isBuffer(body) ? Readable.from([body]) : body, count, fs.createWriteStream(part));
+    if (!size) throw new Error("Upload was empty.");
+    await fs.promises.rename(part, file);
+    return null;
+  } catch (err) {
+    await fs.promises.rm(part, { force: true });
+    const message = err instanceof Error ? err.message : "";
+    return message.startsWith("Upload ") ? message : "Upload failed.";
+  }
 }
 
 function clipExt(part: "video" | "stem", contentType: string): string {

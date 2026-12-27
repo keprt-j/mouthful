@@ -28,6 +28,15 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 - `npm run clips` is a legacy placeholder builder and refuses to overwrite the Starter Set.
 - `node scripts/smoke.mjs` plays one full Round through the server with fake Takes.
 
+## Put it online (Railway)
+
+`railway.json` holds the settings. In Railway, make a project from the GitHub repo, then use Settings, Networking, Generate Domain, and redeploy once so link previews use that address. For a custom domain, also set `NEXT_PUBLIC_SITE_URL`, such as `https://example.com`.
+
+- Keep one replica. Rooms live in that server's memory.
+- The Free plan sleeps after 5 to 10 minutes with nobody connected. An open Room keeps it awake, because the server pings every device.
+- A new deploy or restart ends every open Room, so deploy when nobody is playing.
+- Railway provides HTTPS, which phones need for the microphone.
+
 ## Project layout
 
 - `src/game/` holds the Room rules as a pure reducer, plus Clip types and the subtitle parser.
@@ -37,7 +46,7 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 
 ## Prototype limits
 
-- Rooms live in memory and Takes on local disk, so this runs on one machine. `docs/adr/0003-supabase-for-rooms-and-takes.md` describes the planned Supabase setup for Vercel.
+- Rooms live in memory and Takes on local disk, so this runs on one machine. `docs/adr/0007-one-server-on-railway.md` explains why.
 - A dropped socket has 20 seconds to reconnect to the same seat. After that, leaving still closes the Room.
 - A downloaded Clip that gets re-encoded, as some chat apps do, loses its script and becomes an ordinary video.
 - A YouTube Clip plays in YouTube's player. Videos that disable embedding will not start. There is no original waveform and no Dub download.
