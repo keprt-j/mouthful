@@ -104,6 +104,50 @@ function beginWithClip(room: Room, clip: Clip): Result {
   };
 }
 
+/** The Host removes a Player and the Room stays open. Their Roles go back to the original audio. */
+function withoutPlayer(room: Room, playerId: string): Room {
+  const players = room.players.filter((p) => p.id !== playerId);
+  const suggestions = room.suggestions.filter((s) => s.playerId !== playerId);
+  const submittedClips = room.submittedClips.filter((s) => s.playerId !== playerId);
+  // During the Dub, keep their Takes so the finished video can still play.
+  if (room.phase === "watch" || room.phase === "cheer") {
+    return { ...room, players, suggestions, submittedClips };
+  }
+  const assignments = Object.fromEntries(
+    Object.entries(room.assignments).map(([roleId, holder]) => [roleId, holder === playerId ? null : holder]),
+  );
+  const takes = { ...room.takes };
+  delete takes[playerId];
+  const cheers = Object.fromEntries(Object.entries(room.cheers).filter(([from, to]) => from !== playerId && to !== playerId));
+  let next: Room = { ...room, players, suggestions, submittedClips, assignments, takes, cheers };
+  if (next.phase !== "record") return next;
+  if (next.recordingMode === "inTurns") {
+    const lines = assignedLines(next);
+    let turn = 0;
+    while (turn < lines.length) {
+      const line = lines[turn];
+      const holder = next.assignments[line.roleId];
+      if (holder && next.takes[holder]?.[line.id]) turn += 1;
+      else break;
+    }
+    next = { ...next, turnCursor: turn };
+  } else {
+    const lineCursor = { ...next.lineCursor };
+    const done = { ...next.done };
+    delete lineCursor[playerId];
+    delete done[playerId];
+    for (const player of next.players) {
+      const mine = linesFor(next, player.id);
+      let cursor = 0;
+      while (cursor < mine.length && next.takes[player.id]?.[mine[cursor].id]) cursor += 1;
+      lineCursor[player.id] = cursor;
+      done[player.id] = mine.every((line) => next.takes[player.id]?.[line.id]);
+    }
+    next = { ...next, lineCursor, done };
+  }
+  return beginWatchIfReady(next);
+}
+
 function beginWatchIfReady(room: Room): Room {
   if (room.recordingMode === "inTurns") {
     return room.turnCursor >= assignedLines(room).length ? { ...room, phase: "watch" } : room;
@@ -143,6 +187,14 @@ export function apply(room: Room, actorId: string, action: Action): Result {
 
     case "closeRoom":
       return hostOnly() ?? { ok: true, room: { ...room, phase: "closed", closed: { reason: "hostClosed" } } };
+
+    case "removePlayer": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (action.playerId === actorId) return fail("Close the Room instead of removing yourself.");
+      if (!room.players.some((p) => p.id === action.playerId)) return fail("No such Player.");
+      return { ok: true, room: withoutPlayer(room, action.playerId) };
+    }
 
     case "suggestClip": {
       if (!actor) return fail("Join the Room first.");

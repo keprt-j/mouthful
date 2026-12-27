@@ -89,6 +89,7 @@ export interface Room {
 export type Action =
   | { type: "join"; playerId: string; name: string }
   | { type: "leave"; playerId: string }
+  | { type: "removePlayer"; playerId: string }
   | { type: "pickClip"; clip: Clip }
   | { type: "submitClip"; clip: Clip }
   | { type: "beginClip"; clipId: string }

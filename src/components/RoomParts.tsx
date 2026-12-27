@@ -97,7 +97,15 @@ export function ModePicker({ room, send }: { room: Room; send: Send }) {
   );
 }
 
-export function PlayerRow({ room, youId }: { room: Room; youId?: string }) {
+export function PlayerRow({
+  room,
+  youId,
+  onRemove,
+}: {
+  room: Room;
+  youId?: string;
+  onRemove?: (playerId: string, name: string) => void;
+}) {
   const empty = Math.max(0, 2 - room.players.length);
   return (
     <motion.ul className="players" variants={cascade} initial="hidden" animate="shown" aria-label="Players">
@@ -113,6 +121,11 @@ export function PlayerRow({ room, youId }: { room: Room; youId?: string }) {
               <HandThumbUpIcon className="icon-xs" aria-label="Cheers" />
               <Odometer value={p.cheers} />
             </span>
+          )}
+          {onRemove && !p.isHost && p.id !== youId && (
+            <button type="button" className="player-remove" onClick={() => onRemove(p.id, p.name)}>
+              Remove
+            </button>
           )}
         </motion.li>
       ))}

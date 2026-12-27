@@ -91,7 +91,7 @@ export function useRoom(hello: Hello | null): RoomConnection {
           });
         } else if (msg.type === "error") {
           setError(msg.error);
-          if (/No Room|seat is gone|already joined|Host key/i.test(msg.error)) closed = true;
+          if (/No Room|seat is gone|already joined|Host key|removed you|Too many tries/i.test(msg.error)) closed = true;
         } else if (msg.type === "signal" && typeof msg.from === "string") {
           for (const handler of signalHandlers.current) handler(msg.from, msg.payload);
         }

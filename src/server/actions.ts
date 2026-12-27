@@ -19,6 +19,7 @@ const TYPES = new Set([
   "cancelDub",
   "closeRoom",
   "leave",
+  "removePlayer",
 ]);
 
 function str(value: unknown): value is string {
@@ -56,6 +57,8 @@ export function parseAction(raw: unknown): Action | null {
         : null;
     case "cheer":
       return str(action.targetId) ? { type: "cheer", targetId: action.targetId } : null;
+    case "removePlayer":
+      return str(action.playerId) ? { type: "removePlayer", playerId: action.playerId } : null;
     case "leave":
       return { type: "leave", playerId: "" };
     default:

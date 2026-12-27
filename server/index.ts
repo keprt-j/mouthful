@@ -12,6 +12,7 @@ import next from "next";
 import { WebSocketServer, WebSocket } from "ws";
 import { parseAction } from "../src/server/actions";
 import { roomForViewer } from "../src/game/view";
+import { createGuessLimit } from "../src/server/guessLimit";
 import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -26,6 +27,7 @@ interface Client {
 
 const clients = new Map<string, Set<Client>>();
 const hits = new Map<string, number[]>();
+const guesses = createGuessLimit();
 
 function sockets(code: string): Set<Client> {
   let set = clients.get(code);
@@ -343,9 +345,10 @@ app.prepare().then(() => {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
   });
 
-  wss.on("connection", (ws: WebSocket) => {
+  wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
     let client: Client | null = null;
     let code: string | null = null;
+    const ip = ipOf(req);
     const sock = ws as WebSocket & { alive?: boolean };
     sock.alive = true;
     ws.on("pong", () => {
@@ -363,6 +366,11 @@ app.prepare().then(() => {
       if (msg.type === "hostScreen") {
         const roomCode = String(msg.code ?? "").toUpperCase();
         const hostKey = String(msg.hostKey ?? "");
+        if (guesses.blocked(ip)) return send(ws, { type: "error", error: "Too many tries. Wait a few minutes." });
+        if (!service.snapshot(roomCode)) {
+          guesses.miss(ip);
+          return send(ws, { type: "error", error: "No Room with that code." });
+        }
         const attached = service.attachScreen(roomCode, hostKey);
         if (!attached.ok) return send(ws, { type: "error", error: attached.error });
         for (const c of sockets(roomCode)) {
@@ -379,7 +387,11 @@ app.prepare().then(() => {
 
       if (msg.type === "join") {
         const roomCode = String(msg.code ?? "").toUpperCase();
-        if (!service.snapshot(roomCode)) return send(ws, { type: "error", error: "No Room with that code." });
+        if (guesses.blocked(ip)) return send(ws, { type: "error", error: "Too many tries. Wait a few minutes." });
+        if (!service.snapshot(roomCode)) {
+          guesses.miss(ip);
+          return send(ws, { type: "error", error: "No Room with that code." });
+        }
         const name = String(msg.name ?? "Player").slice(0, 20);
         const playerKey = typeof msg.playerKey === "string" ? msg.playerKey : "";
 
@@ -450,6 +462,13 @@ app.prepare().then(() => {
         }
         const error = service.dispatch(code, client.isScreen ? host!.id : client.playerId, action);
         if (error) send(ws, { type: "error", error });
+        else if (action.type === "removePlayer") {
+          for (const other of sockets(code)) {
+            if (other.isScreen || other.playerId !== action.playerId) continue;
+            send(other.ws, { type: "error", error: "The Host removed you from the Room." });
+            other.ws.close();
+          }
+        }
       }
     });
 

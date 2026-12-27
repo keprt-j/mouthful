@@ -176,13 +176,18 @@ input[type="file"]::file-selector-button {
 .wordmark-cut:nth-of-type(2) { clip-path: inset(-20% 72% -30% -5%); --from: 0.14em; }
 .wordmark-cut:nth-of-type(3) { clip-path: inset(-20% 13.2% -30% 28%); translate: 0 0.05em; --from: -0.16em; }
 .wordmark-cut:nth-of-type(4) { clip-path: inset(-20% -5% -30% 86.8%); translate: 0 -0.02em; --from: 0.18em; }
-.wordmark-line { position: absolute; top: -0.12em; bottom: -0.2em; width: 1px; background: var(--fog); }
+.wordmark-line { position: absolute; top: -0.12em; bottom: -0.2em; width: 1px; background: var(--fog); transform-origin: 50% 0; }
+.wordmark-lg .wordmark-line { animation: line-draw 0.55s var(--ease-out) 0.28s backwards, line-drift 7.5s var(--ease-in-out) 0.9s infinite alternate; }
 .wordmark-line:nth-of-type(5) { left: 28%; }
 .wordmark-line:nth-of-type(6) { left: 86.8%; top: -0.22em; bottom: -0.06em; }
+.wordmark-lg .wordmark-line:nth-of-type(6) { animation-delay: 0.4s, 1.6s; animation-duration: 0.55s, 9s; }
+@keyframes line-draw { from { transform: scaleY(0); } }
+@keyframes line-drift { from { translate: 0 -0.05em; } to { translate: 0 0.11em; } }
 @keyframes cut-in { from { translate: 0 var(--from); opacity: 0; } }
 
 /* A voice drawn as fine lines around a point. */
 .burst { position: absolute; z-index: -1; top: -7rem; right: -15rem; width: min(46rem, 120vw); pointer-events: none; }
+.burst.is-waiting { opacity: 0; }
 .burst line { stroke: var(--fog); stroke-width: 1; opacity: 0.42; vector-effect: non-scaling-stroke; }
 .burst .is-lip { stroke: var(--lip); opacity: 1; }
 .burst .is-lamp { stroke: var(--lamp); opacity: 1; }
@@ -250,6 +255,8 @@ main.home { position: relative; isolation: isolate; max-width: 64rem; padding-to
 /* Players */
 .players { display: flex; flex-wrap: wrap; gap: 10px; }
 .player { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 6px 16px 6px 7px; border: 1px solid var(--rule); background: var(--void); }
+.player-remove { margin-left: auto; padding: 6px 0; border: 0; background: none; color: var(--fog); cursor: pointer; }
+.player-remove:hover { color: var(--bone); text-decoration: underline; }
 .player b, .player small { display: block; line-height: 1.2; }
 .player small { color: var(--fog); }
 .player.is-seat { padding-inline: 16px; border-style: dashed; color: var(--fog); }
@@ -321,6 +328,7 @@ main.home { position: relative; isolation: isolate; max-width: 64rem; padding-to
 .clip-name { font-family: var(--font-display), "Times New Roman", serif; font-size: 1.25rem; letter-spacing: -0.02em; line-height: 1.1; }
 .clip-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--fog); font-size: 0.875rem; }
 .age { padding: 0 5px; border: 1px solid var(--rule); color: var(--bone); }
+.clip-source { display: inline-flex; align-items: center; gap: 4px; }
 
 .dock {
   position: sticky;
@@ -686,6 +694,7 @@ kbd { padding: 1px 8px; background: rgb(8 7 6 / 0.14); font: inherit; font-size:
     animation-iteration-count: 1 !important;
     transition: none !important;
   }
+  .burst.is-waiting { opacity: 1; }
   /* The Undo countdown is information, so it keeps its real length. */
   .toast-drain, .cheer-clock::after { animation: none !important; }
 }

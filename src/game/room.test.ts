@@ -51,6 +51,31 @@ describe("Room", () => {
     expect(room.phase).toBe("closed");
     expect(room.closed).toEqual({ reason: "playerLeft", leftPlayerName: "Pal" });
   });
+
+  test("the Host can remove a Player and the Room stays open", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    room = run(room, "h", { type: "removePlayer", playerId: "p" });
+    expect(room.phase).toBe("lobby");
+    expect(room.players.map((p) => p.name)).toEqual(["Host"]);
+  });
+
+  test("only the Host can remove a Player, and not themselves", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    expect(expectError(room, "p", { type: "removePlayer", playerId: "h" })).toMatch(/Host/);
+    expect(expectError(room, "h", { type: "removePlayer", playerId: "h" })).toMatch(/yourself/);
+  });
+
+  test("removing a Player during recording gives their Roles back to the original audio", () => {
+    let room = assignedRoom();
+    room = run(room, "h", { type: "startRecording" });
+    room = run(room, "h", { type: "removePlayer", playerId: "p" });
+    expect(room.phase).toBe("record");
+    expect(room.players.map((p) => p.id)).toEqual(["h"]);
+    expect(room.assignments.b).toBeNull();
+    expect(linesFor(room, "h").map((l) => l.id)).toEqual(["l1", "l3"]);
+  });
 });
 
 describe("Picking a Clip and assigning Roles", () => {

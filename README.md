@@ -48,6 +48,7 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 
 - Rooms live in memory and Takes on local disk, so this runs on one machine. `docs/adr/0007-one-server-on-railway.md` explains why.
 - A dropped socket has 20 seconds to reconnect to the same seat. After that, leaving still closes the Room.
+- The Host can remove a Player without closing the Room. A Room holds at most 8 uploaded videos, and 400 MB of those videos together. Too many wrong Room Codes from one address are refused for a few minutes.
 - A downloaded Clip that gets re-encoded, as some chat apps do, loses its script and becomes an ordinary video.
 - A YouTube Clip plays in YouTube's player. Videos that disable embedding will not start. There is no original waveform and no Dub download.
 - The Dub download records playback in real time, so it takes as long as the Clip.

@@ -14,6 +14,12 @@ export const GRACE_MS = 20_000;
 export { CHEER_MS };
 export const MAX_TAKE_BYTES = 20 * 1024 * 1024;
 export const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
+/** One Room may hold this many uploaded Clip videos, and this much Clip video and music together. */
+export const MAX_ROOM_CLIPS = 8;
+export const MAX_ROOM_MEDIA_BYTES = 400 * 1024 * 1024;
+export const MAX_ROOM_TAKE_BYTES = 160 * 1024 * 1024;
+/** Takes and Room videos together, across every open Room. */
+export const MAX_STORED_BYTES = 800 * 1024 * 1024;
 export const UNCLAIMED_MS = 15 * 60 * 1000;
 export const IDLE_MS = 45 * 60 * 1000;
 export const MAX_ROOMS = 400;
@@ -35,6 +41,7 @@ interface LiveRoom {
   cheerTimer?: ReturnType<typeof setTimeout>;
   screenTimer?: ReturnType<typeof setTimeout>;
   leaveTimers: Map<string, ReturnType<typeof setTimeout>>;
+  removedKeys: Set<string>;
   createdAt: number;
   lastActiveAt: number;
   unclaimedTimer?: ReturnType<typeof setTimeout>;
@@ -192,6 +199,14 @@ export function createRoomService(opts: {
     const result = apply(live.room, actorId, action);
     if (!result.ok) return result.error;
     live.room = result.room;
+    if (action.type === "removePlayer") {
+      const seat = live.seats.get(action.playerId);
+      if (seat) live.removedKeys.add(seat.playerKey);
+      live.seats.delete(action.playerId);
+      const timer = live.leaveTimers.get(action.playerId);
+      if (timer) clearTimeout(timer);
+      live.leaveTimers.delete(action.playerId);
+    }
     live.lastActiveAt = Date.now();
     if (live.room.phase === "closed") {
       close(live);
@@ -243,6 +258,7 @@ export function createRoomService(opts: {
         seats: new Map(),
         screenConnected: false,
         leaveTimers: new Map(),
+        removedKeys: new Set(),
         createdAt: Date.now(),
         lastActiveAt: Date.now(),
       };
@@ -294,6 +310,7 @@ export function createRoomService(opts: {
     join(code, name, playerKey) {
       const live = liveOf(code);
       if (!live) return { ok: false, error: "No Room with that code." };
+      if (playerKey && live.removedKeys.has(playerKey)) return { ok: false, error: "The Host removed you from this Room." };
       if (playerKey && reconnect(live, playerKey)) return { ok: false, error: "That seat is already taken." };
       if (!live.hostClaimed) return { ok: false, error: "The Host hasn't joined yet." };
       const playerId = newId();
@@ -327,7 +344,8 @@ export function createRoomService(opts: {
       }
       if (remaining.some((c) => !c.isScreen && c.playerId === gone.playerId)) return;
       const seat = live.seats.get(gone.playerId);
-      if (seat) seat.connected = false;
+      if (!seat) return;
+      seat.connected = false;
       clearTimeout(live.leaveTimers.get(gone.playerId));
       live.leaveTimers.set(
         gone.playerId,
@@ -353,7 +371,9 @@ export function createRoomService(opts: {
     denyClipUpload(code, playerId, playerKey, clipId) {
       const live = liveOf(code);
       if (!live) return "No Room with that code.";
-      return canUploadClip(live, playerId, playerKey, clipId);
+      const denied = canUploadClip(live, playerId, playerKey, clipId);
+      if (denied) return denied;
+      return clipRoomFull(opts.mediaDir, opts.takesDir, code, clipId);
     },
     async uploadTake(code, playerId, playerKey, lineId, bytes, contentType) {
       const live = liveOf(code);
@@ -362,10 +382,16 @@ export function createRoomService(opts: {
       if (denied) return { error: denied };
       if (!bytes.length) return { error: "Upload was empty." };
       if (bytes.length > MAX_TAKE_BYTES) return { error: "Upload too large." };
-      const dir = path.join(opts.takesDir, code);
-      await fs.promises.mkdir(dir, { recursive: true });
+      const roomTakes = path.join(opts.takesDir, code);
+      const kept = takeBytes(roomTakes, playerId, lineId);
+      if (kept + bytes.length > MAX_ROOM_TAKE_BYTES) return { error: "This Room has no room left for Takes." };
+      if (storedBytes(opts.takesDir, opts.mediaDir) - replacedTakeBytes(roomTakes, playerId, lineId) + bytes.length > MAX_STORED_BYTES) {
+        return { error: "The server has no room left for Takes." };
+      }
+      await fs.promises.mkdir(roomTakes, { recursive: true });
       const name = `${playerId}-${lineId}-${Date.now()}${takeExt(contentType)}`;
-      await fs.promises.writeFile(path.join(dir, name), bytes);
+      await fs.promises.writeFile(path.join(roomTakes, name), bytes);
+      await dropOldTakes(roomTakes, playerId, lineId, name);
       return { url: `/media/takes/${code}/${name}` };
     },
     takeFile(code, name) {
@@ -376,11 +402,22 @@ export function createRoomService(opts: {
       if (!live) return { error: "No Room with that code." };
       const denied = canUploadClip(live, playerId, playerKey, clipId);
       if (denied) return { error: denied };
+      const roomDir = path.join(opts.mediaDir, code);
+      const clipDir = path.join(roomDir, clipId);
+      const replacing = partBytes(clipDir, part);
+      const roomUsed = dirBytes(roomDir) - replacing;
+      if (!fs.existsSync(clipDir) && clipFolders(roomDir) >= MAX_ROOM_CLIPS) {
+        return { error: "This Room already has as many videos as it can hold." };
+      }
+      const roomLeft = MAX_ROOM_MEDIA_BYTES - roomUsed;
+      const storedLeft = MAX_STORED_BYTES - (storedBytes(opts.takesDir, opts.mediaDir) - replacing);
+      const limit = Math.min(MAX_MEDIA_BYTES, roomLeft, storedLeft);
+      if (limit <= 0) return { error: "This Room has no room left for videos." };
       const ext = clipExt(part, contentType);
-      const dir = path.join(opts.mediaDir, code, clipId);
-      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.mkdir(clipDir, { recursive: true });
       const name = `${part}${ext}`;
-      const failed = await writeUpload(body, path.join(dir, name), MAX_MEDIA_BYTES);
+      const failed = await writeUpload(body, path.join(clipDir, name), limit);
+      if (failed === "Upload too large." && limit < MAX_MEDIA_BYTES) return { error: "This Room has no room left for videos." };
       if (failed) return { error: failed };
       return { url: `/media/rooms/${code}/${clipId}/${name}` };
     },
@@ -447,6 +484,69 @@ function clipExt(part: "video" | "stem", contentType: string): string {
   if (contentType.includes("mpeg") || contentType.includes("mp3")) return ".mp3";
   if (contentType.includes("aac")) return ".aac";
   return ".webm";
+}
+
+function clipRoomFull(mediaDir: string, takesDir: string, code: string, clipId: string): string | null {
+  const roomDir = path.join(mediaDir, code);
+  const clipDir = path.join(roomDir, clipId);
+  if (!fs.existsSync(clipDir) && clipFolders(roomDir) >= MAX_ROOM_CLIPS) {
+    return "This Room already has as many videos as it can hold.";
+  }
+  if (dirBytes(roomDir) >= MAX_ROOM_MEDIA_BYTES) return "This Room has no room left for videos.";
+  if (storedBytes(takesDir, mediaDir) >= MAX_STORED_BYTES) return "The server has no room left for videos.";
+  return null;
+}
+
+function clipFolders(dir: string): number {
+  if (!fs.existsSync(dir)) return 0;
+  return fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).isDirectory()).length;
+}
+
+function partBytes(dir: string, part: "video" | "stem"): number {
+  if (!fs.existsSync(dir)) return 0;
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.startsWith(`${part}.`))
+    .reduce((sum, name) => sum + fs.statSync(path.join(dir, name)).size, 0);
+}
+
+function dirBytes(dir: string): number {
+  if (!fs.existsSync(dir)) return 0;
+  let total = 0;
+  for (const name of fs.readdirSync(dir)) {
+    const file = path.join(dir, name);
+    const stat = fs.statSync(file);
+    total += stat.isDirectory() ? dirBytes(file) : stat.size;
+  }
+  return total;
+}
+
+function storedBytes(takesDir: string, mediaDir: string): number {
+  return dirBytes(takesDir) + dirBytes(mediaDir);
+}
+
+function takePrefix(playerId: string, lineId: string): string {
+  return `${playerId}-${lineId}-`;
+}
+
+function replacedTakeBytes(dir: string, playerId: string, lineId: string): number {
+  if (!fs.existsSync(dir)) return 0;
+  const prefix = takePrefix(playerId, lineId);
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.startsWith(prefix))
+    .reduce((sum, name) => sum + fs.statSync(path.join(dir, name)).size, 0);
+}
+
+function takeBytes(dir: string, playerId: string, lineId: string): number {
+  return dirBytes(dir) - replacedTakeBytes(dir, playerId, lineId);
+}
+
+async function dropOldTakes(dir: string, playerId: string, lineId: string, keep: string) {
+  const prefix = takePrefix(playerId, lineId);
+  for (const name of await fs.promises.readdir(dir)) {
+    if (name.startsWith(prefix) && name !== keep) await fs.promises.rm(path.join(dir, name), { force: true });
+  }
 }
 
 function canUploadClip(live: LiveRoom, playerId: string, playerKey: string, clipId: string): string | null {

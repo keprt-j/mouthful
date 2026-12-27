@@ -1,6 +1,6 @@
 "use client";
 
-import { FilmIcon } from "@heroicons/react/24/solid";
+import { FilmIcon, LinkIcon } from "@heroicons/react/24/solid";
 import { animate, motion, type AnimationPlaybackControls } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { autoAssignments } from "@/game/room";
@@ -55,7 +55,17 @@ export function ClipArt({ clip, video, layoutId, opening }: { clip: Clip; video?
 /** Where the picture comes from. The Starter Set ships with the game, so it needs no label. */
 export function ClipSource({ clip }: { clip: Clip }) {
   if (clip.videoUrl.startsWith("/clips/")) return null;
-  return <b className="age">{isYoutubeClipUrl(clip.videoUrl) ? "YouTube" : "Video file"}</b>;
+  const link = isYoutubeClipUrl(clip.videoUrl);
+  const Icon = link ? LinkIcon : FilmIcon;
+  return (
+    <b
+      className="age clip-source"
+      title={link ? "The video stays on YouTube. If that video is taken down, this Clip stops working." : "The video is saved in this browser."}
+    >
+      <Icon className="icon-xs" aria-hidden="true" />
+      {link ? "YouTube" : "Video file"}
+    </b>
+  );
 }
 
 /** Says so when a Clip's YouTube video is gone. */

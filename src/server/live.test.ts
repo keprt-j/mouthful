@@ -4,7 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { testClip } from "../game/fixtures";
-import { createRoomService, writeUpload } from "./live";
+import { createRoomService, MAX_ROOM_CLIPS, writeUpload } from "./live";
 
 const dirs: string[] = [];
 
@@ -200,6 +200,32 @@ describe("live Room", () => {
         clip: { ...testClip, id: "mine-1", videoUrl: `/media/rooms/${code}/mine-1/video.webm`, roomOnly: true },
       }),
     ).toMatch(/Upload the Clip file first/);
+  });
+
+  test("a Room refuses another video once it already holds as many as it can", async () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    for (let i = 0; i < MAX_ROOM_CLIPS; i++) {
+      const uploaded = await rooms.uploadClipMedia(code, host.playerId, host.playerKey, `mine-${i}`, "video", Buffer.from("vid"), "video/webm");
+      expect(uploaded).toMatchObject({ url: expect.stringContaining(`/media/rooms/${code}/mine-${i}/`) });
+    }
+    const denied = await rooms.uploadClipMedia(code, host.playerId, host.playerKey, "mine-extra", "video", Buffer.from("vid"), "video/webm");
+    expect(denied).toMatchObject({ error: expect.stringMatching(/as many videos/) });
+  });
+
+  test("the Host can remove a Player, and that seat cannot come back", () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    const pal = rooms.join(code, "Pal");
+    if (!pal.ok) throw new Error(pal.error);
+    expect(rooms.dispatch(code, host.playerId, { type: "removePlayer", playerId: pal.playerId })).toBeNull();
+    expect(rooms.snapshot(code)!.room.players.map((p) => p.name)).toEqual(["Host"]);
+    expect(rooms.reconnect(code, pal.playerKey)).toBeNull();
+    expect(rooms.join(code, "Pal", pal.playerKey)).toMatchObject({ ok: false, error: expect.stringMatching(/removed/) });
   });
 
   test("media can be read with a seat key or the Host key, not with a stranger key", () => {

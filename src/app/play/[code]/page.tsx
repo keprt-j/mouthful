@@ -141,7 +141,17 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
     );
   }
 
-  const me = room.players.find((p) => p.id === youId)!;
+  const me = room.players.find((p) => p.id === youId);
+  if (!me) {
+    return (
+      <Notice title="You're out of this Room">
+        <p className="muted">The Host removed you. The Room is still open for everyone else.</p>
+        <LinkButton href="/" look="main">
+          Back to start
+        </LinkButton>
+      </Notice>
+    );
+  }
   const inRound = room.phase !== "lobby";
   const items: MenuItem[] = [
     {
@@ -180,6 +190,16 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
       <CloseRoomSheet open={closing} code={upper} onClose={() => setClosing(false)} send={send} />
       {typeof window !== "undefined" && !window.isSecureContext && (
         <p className="error">Phones only allow the mic over HTTPS. Open this Room with an https:// address to record.</p>
+      )}
+      {me.isHost && room.phase !== "lobby" && (
+        <PlayerRow
+          room={room}
+          youId={youId}
+          onRemove={(playerId, name) => {
+            send({ type: "removePlayer", playerId });
+            toast({ text: `Removed ${name}` });
+          }}
+        />
       )}
       {waitingForClip && (
         <div className="panel row" role="status">
@@ -347,7 +367,18 @@ function LobbyView({ room, youId, playerKey, send }: { room: Room; youId: string
 
   return (
     <Slide key="lobby" className="lobby" from={cameBack ? "left" : "none"}>
-      <PlayerRow room={room} youId={youId} />
+      <PlayerRow
+        room={room}
+        youId={youId}
+        onRemove={
+          me.isHost
+            ? (playerId, name) => {
+                send({ type: "removePlayer", playerId });
+                toast({ text: `Removed ${name}` });
+              }
+            : undefined
+        }
+      />
       <div className="lobby-head">
         <h1>{me.isHost ? "Pick a Clip to begin" : "Suggest a Clip"}</h1>
         <ModePicker room={room} send={send} />

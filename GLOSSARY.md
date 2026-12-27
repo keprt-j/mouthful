@@ -5,7 +5,7 @@ A free, browser-based party game where friends voice the characters in a muted v
 ## Session
 
 **Room**:
-One party session, with one Host Screen and the Players connected to it. A Room ends when any Player leaves; the Host can reopen it with a new Room Code.
+One party session, with one Host Screen and the Players connected to it. A Room ends when any Player leaves; the Host can reopen it with a new Room Code. The Host can remove a Player without ending the Room.
 _Avoid_: Lobby, party, match, server
 
 **Room Code**:
@@ -17,7 +17,7 @@ The shared screen everyone watches (a TV, laptop, or stream), which runs the Roo
 _Avoid_: Host, main screen, TV
 
 **Host**:
-The Player who created the Room. The Host opens the Room and begins the Clip. Otherwise the Host plays like any other Player.
+The Player who created the Room. The Host opens the Room, begins the Clip, and can remove a Player. Otherwise the Host plays like any other Player.
 _Avoid_: VIP, admin, owner
 
 **Player**:
