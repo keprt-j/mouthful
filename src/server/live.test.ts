@@ -3,17 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { testClip } from "../game/fixtures";
-import {
-  canReadMedia,
-  canUploadTake,
-  claimHost,
-  createRoomService,
-  joinPlayer,
-  markSeatConnected,
-  onSocketGone,
-  scheduleLeave,
-  scheduleScreenClose,
-} from "./live";
+import { createRoomService } from "./live";
 
 const dirs: string[] = [];
 
@@ -32,66 +22,76 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("Room service", () => {
+describe("live Room", () => {
   test("creating a Room returns a code and Host key, with no Players yet", () => {
     const rooms = service();
     const { code, hostKey } = rooms.create();
-    const live = rooms.get(code)!;
+    const snap = rooms.snapshot(code)!;
     expect(code).toMatch(/^[A-Z]{4}$/);
     expect(hostKey.length).toBeGreaterThan(8);
-    expect(live.room.players).toEqual([]);
-    expect(live.hostClaimed).toBe(false);
+    expect(snap.room.players).toEqual([]);
+    expect(snap.hostClaimed).toBe(false);
   });
 
   test("the Host claims the Room, then a Player can join", () => {
     const rooms = service();
-    const { code } = rooms.create();
-    const live = rooms.get(code)!;
-    const host = claimHost(live, "Host");
-    expect("error" in host).toBe(false);
-    const pal = joinPlayer(rooms, live, "Pal");
-    expect("error" in pal).toBe(false);
-    expect(live.room.players.map((p) => p.name)).toEqual(["Host", "Pal"]);
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    expect(host.ok).toBe(true);
+    const pal = rooms.join(code, "Pal");
+    expect(pal.ok).toBe(true);
+    expect(rooms.snapshot(code)!.room.players.map((p) => p.name)).toEqual(["Host", "Pal"]);
   });
 
-  test("a disconnected seat can be marked connected again before grace ends", () => {
-    vi.useFakeTimers();
-    const rooms = service(1000);
-    const { code } = rooms.create();
-    const live = rooms.get(code)!;
-    const host = claimHost(live, "Host");
-    if ("error" in host) throw new Error(host.error);
-    const pal = joinPlayer(rooms, live, "Pal");
-    if ("error" in pal) throw new Error(pal.error);
-    scheduleLeave(rooms, live, pal.playerId);
-    markSeatConnected(live, pal.playerId);
-    vi.advanceTimersByTime(1000);
-    expect(live.room.phase).toBe("lobby");
-    expect(live.room.players).toHaveLength(2);
+  test("a Player reconnects with the same seat key", () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    rooms.claimHost(code, hostKey, "Host");
+    const pal = rooms.join(code, "Pal");
+    if (!pal.ok) throw new Error(pal.error);
+    rooms.drop(code, { playerId: pal.playerId, isScreen: false }, []);
+    const again = rooms.reconnect(code, pal.playerKey);
+    expect(again?.ok).toBe(true);
+    if (!again?.ok) throw new Error(again?.error ?? "reconnect failed");
+    expect(again.playerId).toBe(pal.playerId);
+    expect(again.reconnected).toBe(true);
+    expect(rooms.snapshot(code)!.room.players).toHaveLength(2);
+  });
+
+  test("the Host reclaims a disconnected Host seat with the Host key", () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    rooms.drop(code, { playerId: host.playerId, isScreen: false }, []);
+    const again = rooms.claimHost(code, hostKey, "Host");
+    expect(again.ok).toBe(true);
+    if (!again.ok) throw new Error(again.error);
+    expect(again.playerId).toBe(host.playerId);
+    expect(again.reconnected).toBe(true);
   });
 
   test("a seat that stays gone past grace closes the Room", () => {
     vi.useFakeTimers();
     const rooms = service(1000);
-    const { code } = rooms.create();
-    const live = rooms.get(code)!;
-    claimHost(live, "Host");
-    const pal = joinPlayer(rooms, live, "Pal");
-    if ("error" in pal) throw new Error(pal.error);
-    scheduleLeave(rooms, live, pal.playerId);
+    const { code, hostKey } = rooms.create();
+    rooms.claimHost(code, hostKey, "Host");
+    const pal = rooms.join(code, "Pal");
+    if (!pal.ok) throw new Error(pal.error);
+    rooms.drop(code, { playerId: pal.playerId, isScreen: false }, []);
     vi.advanceTimersByTime(1000);
-    expect(rooms.get(code)).toBeUndefined();
+    expect(rooms.snapshot(code)).toBeUndefined();
   });
 
-  test("a Host Screen that stays gone past grace closes the Room", () => {
+  test("a Host Screen attaches with the Host key and closes the Room if it stays gone", () => {
     vi.useFakeTimers();
     const rooms = service(1000);
-    const { code } = rooms.create();
-    const live = rooms.get(code)!;
-    live.screenConnected = true;
-    scheduleScreenClose(rooms, live);
+    const { code, hostKey } = rooms.create();
+    expect(rooms.attachScreen(code, "wrong").ok).toBe(false);
+    expect(rooms.attachScreen(code, hostKey).ok).toBe(true);
+    rooms.drop(code, { playerId: "", isScreen: true }, []);
     vi.advanceTimersByTime(1000);
-    expect(rooms.get(code)).toBeUndefined();
+    expect(rooms.snapshot(code)).toBeUndefined();
   });
 
   test("an unclaimed Room expires", () => {
@@ -99,48 +99,115 @@ describe("Room service", () => {
     const rooms = service();
     const { code } = rooms.create();
     vi.advanceTimersByTime(15 * 60 * 1000);
-    expect(rooms.get(code)).toBeUndefined();
+    expect(rooms.snapshot(code)).toBeUndefined();
   });
 
-  test("Takes can only be uploaded for the Current Line by that seat", () => {
+  test("a Player uploads a Take for the Current Line, then submits it", async () => {
     const rooms = service();
-    const { code } = rooms.create();
-    const live = rooms.get(code)!;
-    const host = claimHost(live, "Host");
-    if ("error" in host) throw new Error(host.error);
-    const pal = joinPlayer(rooms, live, "Pal");
-    if ("error" in pal) throw new Error(pal.error);
-    rooms.dispatch(live, host.playerId, { type: "pickClip", clip: testClip });
-    rooms.dispatch(live, host.playerId, { type: "startRecording" });
-    expect(canUploadTake(live, host.playerId, host.playerKey, "l1")).toBeNull();
-    expect(canUploadTake(live, host.playerId, host.playerKey, "l3")).toMatch(/Current Line/);
-    expect(canUploadTake(live, host.playerId, "wrong", "l1")).toMatch(/seat/);
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    const pal = rooms.join(code, "Pal");
+    if (!pal.ok) throw new Error(pal.error);
+    expect(rooms.dispatch(code, host.playerId, { type: "pickClip", clip: testClip })).toBeNull();
+    expect(rooms.dispatch(code, host.playerId, { type: "startRecording" })).toBeNull();
+
+    const denied = await rooms.uploadTake(code, host.playerId, host.playerKey, "l3", Buffer.from("nope"), "audio/webm");
+    expect(denied).toMatchObject({ error: expect.stringMatching(/Current Line/) });
+
+    const uploaded = await rooms.uploadTake(code, host.playerId, host.playerKey, "l1", Buffer.from("take"), "audio/webm");
+    expect(uploaded).toMatchObject({ url: expect.stringMatching(new RegExp(`^/media/takes/${code}/${host.playerId}-l1-`)) });
+    if (!("url" in uploaded)) throw new Error(uploaded.error);
+
+    expect(
+      rooms.dispatch(code, host.playerId, { type: "submitTake", lineId: "l1", url: uploaded.url, delayMs: 20 }),
+    ).toBeNull();
+    expect(rooms.snapshot(code)!.room.takes[host.playerId].l1.url).toBe(uploaded.url);
+  });
+
+  test("submitting a Take that was not uploaded is rejected", () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    rooms.join(code, "Pal");
+    rooms.dispatch(code, host.playerId, { type: "pickClip", clip: testClip });
+    rooms.dispatch(code, host.playerId, { type: "startRecording" });
+    expect(
+      rooms.dispatch(code, host.playerId, {
+        type: "submitTake",
+        lineId: "l1",
+        url: `/media/takes/${code}/${host.playerId}-l1-missing.webm`,
+        delayMs: 20,
+      }),
+    ).toMatch(/not uploaded/);
   });
 
   test("a replaced socket closing does not start leave while the new socket holds the seat", () => {
     vi.useFakeTimers();
     const rooms = service(1000);
-    const { code } = rooms.create();
-    const live = rooms.get(code)!;
-    claimHost(live, "Host");
-    const pal = joinPlayer(rooms, live, "Pal");
-    if ("error" in pal) throw new Error(pal.error);
-    onSocketGone(rooms, live, { playerId: pal.playerId, isScreen: false }, [
-      { playerId: pal.playerId, isScreen: false },
-    ]);
+    const { code, hostKey } = rooms.create();
+    rooms.claimHost(code, hostKey, "Host");
+    const pal = rooms.join(code, "Pal");
+    if (!pal.ok) throw new Error(pal.error);
+    rooms.drop(code, { playerId: pal.playerId, isScreen: false }, [{ playerId: pal.playerId, isScreen: false }]);
     vi.advanceTimersByTime(1000);
-    expect(live.room.phase).toBe("lobby");
-    expect(live.room.players).toHaveLength(2);
+    expect(rooms.snapshot(code)!.room.phase).toBe("lobby");
+    expect(rooms.snapshot(code)!.room.players).toHaveLength(2);
+  });
+
+  test("a Player uploads a Room-only Clip file, then submits it", async () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    const pal = rooms.join(code, "Pal");
+    if (!pal.ok) throw new Error(pal.error);
+
+    const denied = await rooms.uploadClipMedia(code, pal.playerId, "wrong", "mine-1", "video", Buffer.from("vid"), "video/webm");
+    expect(denied).toMatchObject({ error: expect.stringMatching(/seat/) });
+
+    const uploaded = await rooms.uploadClipMedia(
+      code,
+      pal.playerId,
+      pal.playerKey,
+      "mine-1",
+      "video",
+      Buffer.from("vid"),
+      "video/webm",
+    );
+    expect(uploaded).toMatchObject({ url: `/media/rooms/${code}/mine-1/video.webm` });
+    if (!("url" in uploaded)) throw new Error(uploaded.error);
+
+    expect(
+      rooms.dispatch(code, pal.playerId, {
+        type: "submitClip",
+        clip: { ...testClip, id: "mine-1", videoUrl: uploaded.url, roomOnly: true },
+      }),
+    ).toBeNull();
+    expect(rooms.snapshot(code)!.room.submittedClips[0]?.clip.videoUrl).toBe(uploaded.url);
+  });
+
+  test("submitting a Room Clip that was not uploaded is rejected", () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    expect(
+      rooms.dispatch(code, host.playerId, {
+        type: "submitClip",
+        clip: { ...testClip, id: "mine-1", videoUrl: `/media/rooms/${code}/mine-1/video.webm`, roomOnly: true },
+      }),
+    ).toMatch(/Upload the Clip file first/);
   });
 
   test("media can be read with a seat key or the Host key, not with a stranger key", () => {
     const rooms = service();
     const { code, hostKey } = rooms.create();
-    const live = rooms.get(code)!;
-    const host = claimHost(live, "Host");
-    if ("error" in host) throw new Error(host.error);
-    expect(canReadMedia(live, host.playerKey)).toBe(true);
-    expect(canReadMedia(live, hostKey)).toBe(true);
-    expect(canReadMedia(live, "nope")).toBe(false);
+    const host = rooms.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    expect(rooms.canRead(code, host.playerKey)).toBe(true);
+    expect(rooms.canRead(code, hostKey)).toBe(true);
+    expect(rooms.canRead(code, "nope")).toBe(false);
   });
 });

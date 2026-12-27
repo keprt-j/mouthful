@@ -1,6 +1,8 @@
 import type { Action, Clip, Line, Player, Result, Room, Take } from "./types";
 
 export const MAX_PLAYERS = 8;
+/** How long Cheers stay open after the Dub ends. */
+export const CHEER_MS = 5_000;
 
 export function createRoom(code: string, host: { id: string; name: string }): Room {
   return {
@@ -9,6 +11,7 @@ export function createRoom(code: string, host: { id: string; name: string }): Ro
     players: [{ id: host.id, name: host.name, isHost: true, cheers: 0 }],
     recordingMode: "together",
     clip: null,
+    submittedClips: [],
     suggestions: [],
     assignments: {},
     takes: {},
@@ -89,6 +92,18 @@ function toLobby(room: Room): Room {
   };
 }
 
+function beginWithClip(room: Room, clip: Clip): Result {
+  return {
+    ok: true,
+    room: {
+      ...toLobby(room),
+      phase: "assign",
+      clip,
+      assignments: autoAssignments(clip, room.players),
+    },
+  };
+}
+
 function beginWatchIfReady(room: Room): Room {
   if (room.recordingMode === "inTurns") {
     return room.turnCursor >= assignedLines(room).length ? { ...room, phase: "watch" } : room;
@@ -142,28 +157,37 @@ export function apply(room: Room, actorId: string, action: Action): Result {
       if (denied) return denied;
       if (room.phase !== "lobby") return fail("Finish the current Round first.");
       if (!isValidClip(action.clip, room.code)) return fail("That Clip is missing Roles or lines.");
-      return {
-        ok: true,
-        room: {
-          ...toLobby(room),
-          phase: "assign",
-          clip: action.clip,
-          assignments: autoAssignments(action.clip, room.players),
-        },
-      };
+      if (action.clip.roomOnly) return fail("Submit a Room-only Clip first, then the Host can begin it.");
+      return beginWithClip(room, action.clip);
+    }
+
+    case "submitClip": {
+      if (!actor) return fail("Join the Room first.");
+      if (room.phase !== "lobby") return fail("Clips can only be submitted before a Round.");
+      const clip = { ...action.clip, roomOnly: true, sourcePlayerId: actorId };
+      if (!isValidClip(clip, room.code)) return fail("That Clip is missing Roles or lines.");
+      const submittedClips = room.submittedClips.filter((s) => s.clip.id !== clip.id);
+      return { ok: true, room: { ...room, submittedClips: [...submittedClips, { playerId: actorId, clip }] } };
+    }
+
+    case "beginClip": {
+      const denied = hostOnly();
+      if (denied) return denied;
+      if (room.phase !== "lobby") return fail("Finish the current Round first.");
+      const submitted = room.submittedClips.find((s) => s.clip.id === action.clipId);
+      if (!submitted) return fail("No submitted Clip with that id.");
+      return beginWithClip(room, submitted.clip);
     }
 
     case "setRecordingMode": {
-      const denied = hostOnly();
-      if (denied) return denied;
+      if (!actor) return fail("Join the Room first.");
       if (room.phase !== "lobby" && room.phase !== "assign") return fail("Recording Mode can only change before recording.");
       if (action.mode !== "together" && action.mode !== "inTurns") return fail("Unknown Recording Mode.");
       return { ok: true, room: { ...room, recordingMode: action.mode } };
     }
 
     case "assignRole": {
-      const denied = hostOnly();
-      if (denied) return denied;
+      if (!actor) return fail("Join the Room first.");
       if (room.phase !== "assign" || !room.clip) return fail("Roles can only change before recording.");
       if (!room.clip.roles.some((r) => r.id === action.roleId)) return fail("No such Role.");
       if (action.playerId && !room.players.some((p) => p.id === action.playerId)) return fail("No such Player.");
@@ -171,8 +195,7 @@ export function apply(room: Room, actorId: string, action: Action): Result {
     }
 
     case "autoAssign": {
-      const denied = hostOnly();
-      if (denied) return denied;
+      if (!actor) return fail("Join the Room first.");
       if (room.phase !== "assign" || !room.clip) return fail("Roles can only change before recording.");
       return { ok: true, room: { ...room, assignments: autoAssignments(room.clip, room.players) } };
     }
@@ -209,7 +232,7 @@ export function apply(room: Room, actorId: string, action: Action): Result {
 
     case "redoLine": {
       const line = currentLine(room, actorId);
-      if (!line) return fail("It's not your turn.");
+      if (!line) return fail("No Current Line.");
       const mine = { ...(room.takes[actorId] ?? {}) };
       delete mine[line.id];
       return { ok: true, room: { ...room, takes: { ...room.takes, [actorId]: mine } } };
@@ -217,7 +240,7 @@ export function apply(room: Room, actorId: string, action: Action): Result {
 
     case "nextLine": {
       const line = currentLine(room, actorId);
-      if (!line) return fail("It's not your turn.");
+      if (!line) return fail("No Current Line.");
       if (!room.takes[actorId]?.[line.id]) return fail("Record this line first.");
       if (room.recordingMode === "inTurns") {
         return { ok: true, room: beginWatchIfReady({ ...room, turnCursor: room.turnCursor + 1 }) };
@@ -276,8 +299,7 @@ export function apply(room: Room, actorId: string, action: Action): Result {
     }
 
     case "cancelDub": {
-      const denied = hostOnly();
-      if (denied) return denied;
+      if (!actor) return fail("Join the Room first.");
       if (room.phase === "lobby") return fail("Nothing to cancel.");
       return { ok: true, room: toLobby(room) };
     }
@@ -286,13 +308,26 @@ export function apply(room: Room, actorId: string, action: Action): Result {
 
 const STARTER_VIDEO = /^\/clips\/([A-Za-z0-9._-]+)\/video\.mp4$/;
 const STARTER_MEDIA = /^\/clips\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
-const ROOM_MEDIA = /^\/media\/rooms\/([A-Z]{4})\/[A-Za-z0-9._-]+$/;
+const PEER_VIDEO = /^peer:([A-Za-z0-9._-]+)$/;
+const PEER_STEM = /^peer:([A-Za-z0-9._-]+):stem$/;
+const ROOM_MEDIA = /^\/media\/rooms\/([A-Z]{4})\/([A-Za-z0-9._-]+)\/(video|stem)\.(mp4|webm|mov|m4a|ogg|wav|mp3|aac)$/;
+const YOUTUBE_VIDEO = /^youtube:([A-Za-z0-9_-]{11})$/;
+const MAX_FILE_CLIP_MS = 5 * 60 * 1000;
+const MAX_LINK_CLIP_MS = 10 * 60 * 1000;
+
+/** Parse a Room-stored Clip file URL, or null if it is not one. */
+export function roomClipMedia(url: string): { code: string; clipId: string; part: "video" | "stem"; name: string } | null {
+  const match = ROOM_MEDIA.exec(url);
+  if (!match) return null;
+  return { code: match[1], clipId: match[2], part: match[3] as "video" | "stem", name: `${match[3]}.${match[4]}` };
+}
 
 function allowedMedia(url: string, roomCode?: string, starterVideo = false): boolean {
-  const starter = starterVideo ? STARTER_VIDEO.exec(url) : STARTER_MEDIA.test(url) ? [url] : null;
-  if (starter) return true;
-  const room = ROOM_MEDIA.exec(url);
-  return Boolean(room && (!roomCode || room[1] === roomCode));
+  if (YOUTUBE_VIDEO.test(url)) return true;
+  if (starterVideo ? STARTER_VIDEO.test(url) : STARTER_MEDIA.test(url)) return true;
+  if (PEER_VIDEO.test(url) || PEER_STEM.test(url)) return true;
+  const room = roomClipMedia(url);
+  return Boolean(room && (!roomCode || room.code === roomCode));
 }
 
 /** A Clip needs Roles, timed lines, and a video the Room is allowed to play. */
@@ -302,12 +337,26 @@ export function isValidClip(clip: Clip | null | undefined, roomCode?: string): c
   if (typeof clip.title !== "string" || !clip.title.trim() || clip.title.length > 120) return false;
   if (clip.roles.length === 0 || clip.roles.length > 8 || clip.lines.length === 0 || clip.lines.length > 80) return false;
   if (typeof clip.videoUrl !== "string" || typeof clip.durationMs !== "number") return false;
-  if (!Number.isFinite(clip.durationMs) || clip.durationMs <= 0 || clip.durationMs > 5 * 60 * 1000) return false;
+  const link = YOUTUBE_VIDEO.test(clip.videoUrl);
+  const maxMs = link ? MAX_LINK_CLIP_MS : MAX_FILE_CLIP_MS;
+  if (!Number.isFinite(clip.durationMs) || clip.durationMs <= 0 || clip.durationMs > maxMs) return false;
+  if (clip.sourceStartMs != null && (!Number.isFinite(clip.sourceStartMs) || clip.sourceStartMs < 0)) return false;
   if (!allowedMedia(clip.videoUrl, roomCode, true)) return false;
   const starter = STARTER_VIDEO.exec(clip.videoUrl);
   if (starter && starter[1] !== clip.id) return false;
+  const peer = PEER_VIDEO.exec(clip.videoUrl);
+  if (peer && (peer[1] !== clip.id || !clip.roomOnly || !clip.sourcePlayerId)) return false;
+  const stored = roomClipMedia(clip.videoUrl);
+  if (stored && (stored.clipId !== clip.id || stored.part !== "video" || !clip.roomOnly)) return false;
+  if (stored && roomCode && stored.code !== roomCode) return false;
+  if (link && clip.backing?.kind === "stem") return false;
   if (clip.backing?.kind === "stem") {
     if (typeof clip.backing.url !== "string" || !allowedMedia(clip.backing.url, roomCode)) return false;
+    const stem = PEER_STEM.exec(clip.backing.url);
+    if (stem && stem[1] !== clip.id) return false;
+    const storedStem = roomClipMedia(clip.backing.url);
+    if (storedStem && (storedStem.clipId !== clip.id || storedStem.part !== "stem")) return false;
+    if (storedStem && roomCode && storedStem.code !== roomCode) return false;
   } else if (clip.backing?.kind !== "duck") {
     return false;
   }

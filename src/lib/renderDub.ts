@@ -9,11 +9,14 @@ type Dub = NonNullable<Room["lastDub"]>;
  * Player's mic delay), play it back with the video onto a canvas, and record
  * the result. Takes as long as the Clip.
  */
-export async function renderDub(dub: Dub): Promise<Blob> {
+export async function renderDub(dub: Dub, onProgress?: (done: number) => void): Promise<Blob> {
   const { clip, assignments, takes } = dub;
+  if (clip.videoUrl.startsWith("youtube:")) {
+    throw new Error("YouTube Clips cannot be downloaded.");
+  }
   const video = document.createElement("video");
   video.src = clip.videoUrl;
-  video.crossOrigin = "use-credentials";
+  if (!clip.videoUrl.startsWith("blob:")) video.crossOrigin = "use-credentials";
   video.muted = true;
   video.playsInline = true;
   await new Promise((resolve, reject) => {
@@ -89,6 +92,7 @@ export async function renderDub(dub: Dub): Promise<Blob> {
   await new Promise<void>((resolve) => {
     const draw = () => {
       g.drawImage(video, 0, 0, canvas.width, canvas.height);
+      onProgress?.(Math.min(1, video.currentTime / Math.max(0.1, video.duration)));
       if (video.ended) resolve();
       else requestAnimationFrame(draw);
     };

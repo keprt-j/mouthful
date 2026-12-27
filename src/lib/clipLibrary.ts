@@ -2,14 +2,16 @@ import type { Clip } from "../game/types";
 
 export interface StoredClip {
   clip: Clip;
-  video: Blob;
+  /** Missing for a YouTube Clip; the picture plays from YouTube. */
+  video?: Blob;
   stem?: Blob;
 }
 
 export interface ClipLibrary {
   list(): Promise<StoredClip[]>;
   get(id: string): Promise<StoredClip | null>;
-  save(entry: StoredClip): Promise<void>;
+  /** With `replaces`, the Clip it was edited from goes in the same step. */
+  save(entry: StoredClip, replaces?: string): Promise<void>;
   remove(id: string): Promise<void>;
 }
 
@@ -22,7 +24,8 @@ export function createMemoryClipLibrary(seed: StoredClip[] = []): ClipLibrary {
     async get(id) {
       return items.get(id) ?? null;
     },
-    async save(entry) {
+    async save(entry, replaces) {
+      if (replaces) items.delete(replaces);
       items.set(entry.clip.id, entry);
     },
     async remove(id) {
@@ -56,7 +59,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 interface Row {
   id: string;
   clip: Clip;
-  video: Blob;
+  video?: Blob;
   stem?: Blob;
 }
 
@@ -75,15 +78,25 @@ export function createIndexedDbClipLibrary(): ClipLibrary {
       db.close();
       return row ? { clip: row.clip, video: row.video, stem: row.stem } : null;
     },
-    async save(entry) {
+    async save(entry, replaces) {
       const db = await openDb();
-      await request(db.transaction(STORE, "readwrite").objectStore(STORE).put({
-        id: entry.clip.id,
-        clip: entry.clip,
-        video: entry.video,
-        stem: entry.stem,
-      }));
-      db.close();
+      try {
+        const tx = db.transaction(STORE, "readwrite");
+        if (replaces) tx.objectStore(STORE).delete(replaces);
+        tx.objectStore(STORE).put({ id: entry.clip.id, clip: entry.clip, video: entry.video, stem: entry.stem });
+        // A full disk can fail the transaction after the put itself succeeded.
+        await new Promise<void>((resolve, reject) => {
+          tx.oncomplete = () => resolve();
+          tx.onabort = tx.onerror = () =>
+            reject(
+              tx.error?.name === "QuotaExceededError"
+                ? new Error("This browser is out of space for Clips. Download one, then delete it, and try again.")
+                : (tx.error ?? new Error("Couldn't save this Clip. Try again.")),
+            );
+        });
+      } finally {
+        db.close();
+      }
     },
     async remove(id) {
       const db = await openDb();
@@ -93,30 +106,3 @@ export function createIndexedDbClipLibrary(): ClipLibrary {
   };
 }
 
-export async function uploadRoomMedia(code: string, hostKey: string, blob: Blob, name: string): Promise<string> {
-  const res = await fetch(`/api/rooms/${code}/media?name=${encodeURIComponent(name)}`, {
-    method: "POST",
-    headers: { "x-host-key": hostKey },
-    body: blob,
-  });
-  if (!res.ok) throw new Error("Upload failed");
-  return (await res.json()).url as string;
-}
-
-/** Copy a library Clip into this Room so every Player can load the video. */
-export async function publishLibraryClip(code: string, hostKey: string, entry: StoredClip): Promise<Clip> {
-  const ext = entry.video.type.includes("webm") ? "webm" : "mp4";
-  const videoUrl = await uploadRoomMedia(code, hostKey, entry.video, `video-${Date.now()}.${ext}`);
-  let backing = entry.clip.backing;
-  if (entry.stem) {
-    const stemExt = entry.stem.type.includes("wav") ? "wav" : entry.stem.type.includes("mpeg") ? "mp3" : "ogg";
-    backing = { kind: "stem", url: await uploadRoomMedia(code, hostKey, entry.stem, `stem-${Date.now()}.${stemExt}`) };
-  }
-  return {
-    ...entry.clip,
-    id: `room-${Date.now()}`,
-    videoUrl,
-    backing,
-    roomOnly: true,
-  };
-}

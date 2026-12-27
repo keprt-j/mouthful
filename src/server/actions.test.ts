@@ -11,4 +11,12 @@ describe("parseAction", () => {
     expect(parseAction({ type: "cheer" })).toBeNull();
     expect(parseAction({ type: "submitTake", lineId: "l1", url: "/media/takes/WXYZ/a.webm" })).toBeNull();
   });
+
+  test("accepts submitClip and beginClip", () => {
+    expect(parseAction({ type: "beginClip", clipId: "mine-1" })).toEqual({ type: "beginClip", clipId: "mine-1" });
+    expect(parseAction({ type: "submitClip", clip: { id: "mine-1", lines: [] } })).toEqual({
+      type: "submitClip",
+      clip: { id: "mine-1", lines: [] },
+    });
+  });
 });

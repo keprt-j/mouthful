@@ -23,6 +23,44 @@ describe("parseSubtitles", () => {
     expect(cues).toHaveLength(1);
     expect(cues[0].text).toBe("One Two");
   });
+
+  test("collapses YouTube auto-caption karaoke VTT into one line per phrase", () => {
+    const cues = parseSubtitles(`WEBVTT
+
+00:00:03.600 --> 00:00:11.350 align:start position:0%
+ 
+oh<00:00:03.879><c> my</c><00:00:04.279><c> God</c>
+
+00:00:11.350 --> 00:00:11.360 align:start position:0%
+ 
+ 
+
+00:00:11.360 --> 00:00:15.230 align:start position:0%
+ 
+lose<00:00:12.360><c> please</c>
+
+00:00:15.230 --> 00:00:15.240 align:start position:0%
+lose please
+
+00:00:15.240 --> 00:00:20.429 align:start position:0%
+lose please
+this<00:00:16.240><c> my</c><00:00:16.480><c> mom</c>
+`);
+    expect(cues.map((c) => c.text)).toEqual(["oh my God", "lose please", "this my mom"]);
+  });
+
+  test("peels a YouTube caption that still shows the previous line", () => {
+    const cues = parseSubtitles(`WEBVTT
+
+00:00:25.320 --> 00:00:27.189
+Stream why you try not to laugh bro
+
+00:00:27.199 --> 00:00:28.109
+Stream why you try not to laugh bro
+that's
+`);
+    expect(cues.map((c) => c.text)).toEqual(["Stream why you try not to laugh bro", "that's"]);
+  });
 });
 
 describe("cuesToClipParts", () => {

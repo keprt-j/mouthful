@@ -1,12 +1,12 @@
 // Legacy helper that built placeholder Starter Set scenes with macOS `say`.
-// The shipped Starter Set is now trimmed from CC Blender open movies in public/clips.
+// The shipped Starter Set lives in public/clips.
 // Running this script would overwrite that set, so it exits unless FORCE_SAY_CLIPS=1.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 if (process.env.FORCE_SAY_CLIPS !== "1") {
-  console.error("Starter Set clips are CC Blender trims in public/clips. Set FORCE_SAY_CLIPS=1 to rebuild the old say placeholders.");
+  console.error("Starter Set clips live in public/clips. Set FORCE_SAY_CLIPS=1 to rebuild the old say placeholders.");
   process.exit(1);
 }
 

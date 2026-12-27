@@ -1,4 +1,4 @@
-# Mute Point: design plan (prototype)
+# Mouthful: design plan (prototype)
 
 Status: confirmed; prototype built. Terms are defined in `GLOSSARY.md`; major decisions are in `docs/adr/`.
 
@@ -13,20 +13,31 @@ A free, browser-based dubbing party game for 2–8 friends, inspired by The Choi
 - Browser MediaRecorder with Opus audio for Takes.
 - No generative AI for voices, art, or music. Generative AI may help write code and translate. Non-generative tools are allowed.
 
+## Look
+
+Film noir, after [synchronized.studio](https://synchronized.studio/). Chosen by the project owner; don't replace it without asking.
+
+- Black ground, bone text, hairline rules, square corners.
+- High-contrast serif (Bodoni Moda) for the name and headings, condensed sans (Barlow Condensed) for everything else.
+- "Mouthful" is one word: no dash, no symbol inside it. On the home page fine lines cut through its letters.
+- Video sits in a double-line frame. Stills are black and white.
+- Colour belongs to voices: red for the original line and recording, amber for a Take. Role colours appear only as thin marks.
+- Icons are Heroicons (solid).
+
 ## A Round
 
-1. **Pick a Clip.** The Host picks from the Starter Set or loads a Room-only Clip. Players can suggest Clips, and there is a random option.
-2. **Assign Roles.** Roles are assigned automatically. The Host can swap them, give one Player several Roles, or leave a Role unassigned so its original audio plays.
-3. **Record.** The Host picks the Recording Mode; Together is the default. Recording is standard Dub Mode, clip by clip, not a live karaoke pass.
-   - The original line plays first. Hear clip again replays it. Then the Player presses Record and voices the line against a matching waveform.
-   - Redo restarts the Current Line's take and does not replay the original. Next moves on. Takes stay hidden until the Dub.
+1. **Submit and begin a Clip.** Any Player can Make a Clip in the lobby or submit one from My Clips. Players can suggest Starter Set Clips. The Host begins one submitted Clip or a Starter Set Clip. There is a random Starter Set option.
+2. **Assign Roles.** Roles are assigned automatically. Any Player can swap them, give one Player several Roles, or leave a Role unassigned so its original audio plays.
+3. **Record.** Same loop as Choicer Voicer Dub Mode: one sample at a time, not the whole video. Together (default): each Player records their own Roles independently. In Turns: the Room walks the Clip in story order.
+   - On clip N of M, the original sample plays once with audio. Then Record / Stop Recording. Record again is a retake; the original does not play again. Next moves on. Takes stay hidden until the Dub.
+   - The full video plays only when every Player who has a Role is done. Save Dub is that finished video, not each line.
    - Done is available only once every line the Player voices has a Take.
    - The Host Screen shows only each Player's progress.
    - Players who finish early see a waiting screen with everyone's progress.
 4. **Watch the Dub** on the Host Screen.
 5. **Cheer.** During the Dub and for about 5 seconds after, each Player can Cheer one other Player. Cheers pop up on the Host Screen. Cheer counts last for the Room.
 
-The Host can cancel a Dub at any time. There is no recording time limit.
+Any Player can cancel a Dub and return to waiting. The Host can close the Room. There is no recording time limit.
 
 ## Rooms
 
@@ -38,23 +49,34 @@ The Host can cancel a Dub at any time. There is no recording time limit.
 
 ## Clips
 
-- **Starter Set:** freely licensed Clips, such as Blender open movies.
-- **Room-only Clips:** the Host loads a video file, up to 5 minutes. The Host's computer makes a temporary copy for Players' devices, deleted when the Room ends.
+- **Starter Set:** the Clips that ship with the game (Blender open-movie scenes) so a Room can play immediately.
+- **One idea for Players:** a Clip is a video plus a Script. Everything is called a Clip, never a "preset". A label says where the video comes from: "YouTube" or "Video file".
+- **YouTube Clips:** a Player pastes a link and everyone plays it in YouTube's player. Only the Script is saved, so the Clip is lost if the video is taken down. No original waveform, portraits, or Dub download.
+- **Video file Clips:** made from a video the Player already has, up to 5 minutes. The edited video and Script are both saved, so once downloaded it always works.
+- **My Clips:** the Player's own Clips in this browser, ready in every Room. They can be edited, downloaded and deleted. A YouTube Clip made in a Room is saved automatically. A Video file Clip has a "Keep a copy in My Clips" box, ticked by default.
+- **Downloading:** a Video file Clip downloads as a normal video with its Script inside. A YouTube Clip downloads as its Script. "Choose a video" opens both.
+- **Pasting a link again:** if My Clips already has a Clip from that video, offer Use it (in a Room), Edit it, or Start fresh.
+- **In this Room:** Clips submitted to the Room. Several can wait; the Host begins one. The Room's copy is deleted when the Room ends.
+- **When a YouTube video is gone:** say so on the Clip and refuse to submit it. The Script stays saved.
+- **Shelf names:** Starter Set, My Clips, In this Room, and later Workshop. The same names on every screen.
 - **Clip editor (in the browser):**
-  - Trim the video.
+  - Load a video file, a downloaded Clip or a YouTube link.
+  - Cut and trim the video on a timeline with a picture track, a sound track, and one lane of lines per Role. Cuts close the gap. Footage can be brought back by dragging an edge out.
+  - YouTube Clips can only be trimmed at the ends. Skipping a middle part would mean seeking during playback, and YouTube's buffering would put voices out of sync.
+  - The editor uses Tabler outline icons. Everywhere else uses Heroicons.
   - Import SRT or VTT subtitles, or mark lines by hand.
-  - Name Roles and grab portraits from video frames.
-  - Choose the backing audio: an uploaded music-only track, or mute the original under each line (the default).
+  - Name Roles and grab portraits from video frames (Video file Clips only).
+  - Choose the backing audio: an uploaded music-only track, or mute the original under each line (the default). Video file Clips only for the music track.
   - Test-play the Clip.
   - No built-in voice removal.
 
 ## Later phases
 
 1. Public Rooms: a Room list, quick play, and moderation (kick, ban, mute, report).
-2. The Workshop, following The Choicer Voicer's player-supplied model. First features: search and filters, required language and age rating, upvotes, reports, and versions.
+2. Packs and the Workshop, with Supabase accounts. Players press Add to My Clips. YouTube Clips are ready to play, because only the Script is stored. Video file Clips show their size and download from wherever their maker keeps them. First features: search and filters, a required language and age rating, upvotes, reports, versions, and a check that YouTube videos still play. Accounts can also back up Scripts.
 3. Streamer features: Twitch voting and viewer participation.
 4. Interface translations.
 
 ## Prototype scope
 
-Room Codes, the Starter Set, Room-only Clips with the Clip editor, both Recording Modes, the microphone delay test, Dub playback, Cheers, and MP4 download.
+Room Codes, the Starter Set, YouTube and Video file Clips, My Clips with editing and downloads, Room-stored video files, Together and In Turns recording, the microphone delay test, Dub playback, Cheers, and MP4 download of the Dub (Video file Clips).

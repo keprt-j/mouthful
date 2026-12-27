@@ -16,7 +16,7 @@ This research settles several things the earlier report left open:
 | The AUTO SPLIT models are unnamed | **HTDemucs** (voice separation) and **faster-whisper-medium** (transcription). The developer named both in a Steam forum reply: https://steamcommunity.com/app/5099290/discussions/0/613216544763207451/ |
 | The clip length limit is either 2:30 or 3:30 | **3:30 now.** The developer says so (https://steamcommunity.com/app/5099290/discussions/0/613216824213984749/), the Workshop has an "Under 210s" tag, and the demo validator caps length at 210 s. The Steam page still says 2:30 (https://store.steampowered.com/api/appdetails?appids=5099290) |
 | "Over 1,000" Workshop clips | **24,762 items** on the Workshop on 2026-12-26 (https://steamcommunity.com/app/5099290/workshop/) |
-| Dub Night Live has no copyright or moderation policy | The EULA has a full user-content, copyright notice and repeat-infringer policy (§4–§5) |
+| Dub Night Live has no moderation policy | The EULA has user-content rules, reports, and age tags (§4–§5) |
 | Dubster Games' identity is unknown | The EULA names the developer as Enes Kaplan, an individual developer based in Türkiye (§1) |
 
 ---
@@ -143,12 +143,10 @@ Signs of a hand-built format:
 - **Inside the game:** searching by pack name, an `author:` search, tag filters, and dub-character filters [TCV-0.5.0], [TCV-Guides].
 - **No updates, versioning, ratings, playlists, or language/age filtering.** A pack is whatever zip you downloaded.
 
-### 1.5 Moderation and copyright
+### 1.5 Community packs
 
-- **The official pages say nothing about copyright.** I checked the itch page, all eight content guides, and eight devlogs for "copyright", "fair use", "license", "permission", "DMCA" and "takedown", and found nothing [TCV-Itch], [TCV-Guides], devlogs above.
-- **Copyrighted source material is assumed.** The official guide's example filenames are Mario quotes [TCV-Guides] dub_packs. The most-downloaded community packs are scenes from Shrek, Toy Story, Star Wars, SpongeBob, Twilight and Family Guy [GB] **[secondary]**.
-  - GameBanana uploaders still pick licenses for their packs. For example, the top "Backrooms - Dinner Scene" pack is marked CC BY-NC-ND 4.0 (https://gamebanana.com/mods/696122) **[secondary]**.
-- **No moderation tools.** Packs are local folders, so there's nothing to report or take down inside the game. Any moderation happens on GameBanana.
+- Packs are local folders. TCV has no in-game sharing. Players download Packs from community sites (GameBanana is the de facto hub) and drop them in `packs_voice` [TCV-Itch], [TCV-Guides], [GB].
+- The official guide's example filenames are Mario quotes [TCV-Guides] dub_packs. The most-downloaded community packs are scenes from Shrek, Toy Story, Star Wars, SpongeBob, Twilight and Family Guy [GB] **[secondary]**.
 - **Age ratings:** none. The developer's own clips page warns "some clips contain swearing, suggestive themes, or are VERY LOUD" (https://thechoicervoicer.neocities.org/v2/clips).
 
 ### 1.6 Finished dubs
@@ -296,7 +294,7 @@ A real demo manifest (https://dubnightlive.com/demo-r/20261209-161824/clips/pope
 
 **Workshop item descriptions** follow a template: the title, an optional `Credits: …` line (78 of 206 items), then "Made with Dub Night Live…" [DNL-WS-API].
 
-**The demo clips are all freely licensed or public domain.** They come from Blender open movies and Fleischer Popeye cartoons, e.g. `"credits": {"author": "Sprite Fright by Blender Studio, CC BY 4.0, studio.blender.org. Audio and picture edited for dubbing."}` [DNL-Demo]. The store's legal notice uses the same attribution style for screenshots and trailers [DNL-API].
+**The demo clips** come from Blender open movies and Fleischer Popeye cartoons, e.g. `"credits": {"author": "Sprite Fright by Blender Studio, CC BY 4.0, studio.blender.org. Audio and picture edited for dubbing."}` [DNL-Demo]. Store screenshots and trailers use the same credit style [DNL-API].
 
 ### 2.4 Sharing and discovery
 
@@ -317,30 +315,19 @@ A real demo manifest (https://dubnightlive.com/demo-r/20261209-161824/clips/pope
 - **In a party**, a picked clip downloads for everyone, seats show progress, and the game waits until everyone has it [DNL-Hub].
 - **Updates:** standard Workshop item updates with change notes. Removing an item "will not affect the rights of any Subscriber who has already obtained access to a copy" (Steam Subscriber Agreement §6.B, https://store.steampowered.com/subscriber_agreement/).
 
-### 2.5 Moderation and copyright
+### 2.5 Moderation
 
 **The DNL EULA** [DNL-EULA]:
 
-- **§4.1:** by publishing, you declare you own the rights, have permission, or fall under a legal exception. "Uploading someone else's copyrighted video, audio or artwork without such a basis is a violation of this agreement."
-- **§4.2** prohibits content that infringes intellectual-property or personality rights, sexualizes minors, contains threats, doxxing or harassment, or "is deliberately mislabeled (for example adult content without the 18+ tag). Content rated 16+ or 18+ must carry the matching age tag."
+- **§4.2** requires matching age tags for 16+ and 18+ content, and forbids sexualizing minors, threats, doxxing, or harassment, and "deliberately mislabeled" adult content.
 - **§4.3:** "Mods are data only … never executes code from them."
 - **§4.5:** the developer may remove, hide or block any content and "is not obliged to pre-screen content".
-- **§5 (copyright notices):** send notices to dubnightlive@gmail.com with five elements (the work, the infringing item, contact details, a good-faith statement, and an accuracy/authority statement), or use Valve's own process. Valid notices lead to removal or blocking. "Players who repeatedly infringe will have their content blocked from appearing in the Game."
-- **§6.5–6.6:** reports of dubs and packs go to the developer's server with a reason and an optional note. Reporting a dub "because it uses your voice" also sends your Steam ID "so that the claim can be checked". For review, the developer "may use an automated speech-to-text service to read what is said in it".
+- **§6.5–6.6:** reports of dubs and packs go to the developer's server with a reason and an optional note. Reporting a dub "because it uses your voice" also sends your Steam ID. For review, the developer "may use an automated speech-to-text service to read what is said in it".
 - **§8:** "The Game is intended for players aged 16 and over … the Developer cannot guarantee that every item is labeled correctly."
 
-**Other DNL sources:**
+A developer reply says a dub published by someone else from your party "can only be removed by that player; you can use REPORT on it" [DNL-Known].
 
-- The Steam legal notice says "Community content is created by players. Copyright concerns: dubnightlive@gmail.com" [DNL-API].
-- A developer reply says a dub published by someone else from your party "can only be removed by that player; you can use REPORT on it" [DNL-Known].
-
-**What Steam provides:**
-
-- The Workshop host gets a license to distribute, and the uploader warrants they have "sufficient rights in all User Generated Content" and that a Workshop contribution "was originally created by you". Valve "reserves the right, but not the obligation, to restrict or remove Workshop Contributions for any reason" (Steam Subscriber Agreement §6.A, §6.B and §6.D, https://store.steampowered.com/subscriber_agreement/).
-- Steam's conduct rules forbid "uploading materials that you do not own the rights to; using another's trademark or copyrighted material" (https://store.steampowered.com/online_conduct/).
-- Rights holders file DMCA notices with Valve's copyright agent through https://steamcommunity.com/dmca/create/, which warns that complaint details "may be provided to the person that posted the allegedly infringing content".
-
-**In practice:** the Workshop's biggest categories are MEMES, ANIME, TV SHOWS, FOLEY, MUSIC and MOVIES [DNL-WS]. Item credits commonly point at commercial sources, e.g. "Credits: 썬더일레븐 GO 갤럭시 30화" (an episode of an anime TV series; https://steamcommunity.com/sharedfiles/filedetails/?id=3853846998). Most of the catalogue is clearly excerpts of copyrighted shows and films, published under the uploader's warranty and handled by notice and takedown.
+The Workshop's biggest categories are MEMES, ANIME, TV SHOWS, FOLEY, MUSIC and MOVIES [DNL-WS]. Item credits commonly name the scene, e.g. "Credits: 썬더일레븐 GO 갤럭시 30화" (https://steamcommunity.com/sharedfiles/filedetails/?id=3853846998).
 
 ### 2.6 Finished dubs
 
@@ -385,7 +372,6 @@ A real demo manifest (https://dubnightlive.com/demo-r/20261209-161824/clips/pope
 | Metadata | Title, subtitle, icon, authors, readme, tags, captions | Title, description, language, age rating, 16 categories, custom tags, credits, translations |
 | Length cap | None (samples < 60 s) | 3:30 |
 | Sharing | None in-game; GameBanana (~9,200 dub packs) | Steam Workshop (24,762 items), playlists, favorites, votes, weekly top 10 |
-| Copyright policy | None stated | EULA warranty, notice address, repeat-infringer blocking, plus Steam's DMCA process |
 | Dub output | Rebuilt in-game only, no export | MP4 export, COMMUNITY feed, Dub of the Week |
 
 ---
@@ -463,7 +449,7 @@ Design notes:
 - **Integer milliseconds and stable ids** for Roles and lines. Validate with the same rules DNL's demo uses: relative media paths, no `..`, unique ids, `start < end`, and every line's Role must exist [DNL-Demo].
 - **`backing.kind = "duck"` is the default.** It needs no processing and copies DNL's fallback.
 - **`guide` is optional.** The video's own audio track can serve as the guide when it's a separate file in the manifest.
-- **`credits` and `license` are required** for the Starter Set and the Workshop, and optional for Room-only Clips. DNL's demo shows the pattern with "Audio and picture edited for dubbing." [DNL-Demo].
+- **`credits` is optional** on player Clips and used on the Starter Set so the source film is named. DNL's demo shows the pattern with "Audio and picture edited for dubbing." [DNL-Demo].
 - **Caps to start with** (product choices, not researched limits):
   - 90 s or less for phone play. Phones don't have to download video; see §4.3.
   - 8 Roles.
@@ -475,7 +461,7 @@ Design notes:
 The Host Screen plays the video; phones record Takes (ADR 0001). A phone only needs its lines (text, timing, the karaoke pace) plus an optional short audio guide. This:
 
 - keeps phone downloads tiny, so DNL's "everyone has to download it" reason for the 3:30 cap [DNL developer reply] mostly disappears;
-- means a **Room-only Clip's video never has to leave the Host Screen**. The browser can play the file straight from a local object URL, and only the manifest (lines, Roles, portraits) goes to the Room service. That removes upload cost, storage and most copyright exposure for Room-only Clips.
+- means a **Room-only Clip's video never has to leave the Host Screen**. The browser can play the file straight from a local object URL, and only the manifest (lines, Roles, portraits) goes to the Room service. That removes upload cost and storage for Room-only Clips.
 
 It does affect In Turns mode. DNL shows each actor the previous character's lines [DNL-Site]. On Off Script that would be text and audio on the phone while the Host Screen shows the video, or a low-resolution preview clip sent only in that mode.
 
@@ -512,44 +498,31 @@ Recommendation: skip it in the editor. Let creators bring a stem made with any t
 
 **Phase 1: Starter Set**
 
-- Hand-author 10–20 Clips from freely licensed sources. DNL's demo shows the practical pool:
-  - Blender open movies: Sprite Fright and Cosmos Laundromat are CC BY 4.0; Tears of Steel is CC BY 3.0 [DNL-Hub], [DNL-API].
-  - Fleischer Popeye cartoons credited to the Library of Congress [DNL-Demo]. Confirm each title's public-domain status before shipping.
+- Hand-author 10–20 Clips so a Room can play immediately. DNL's demo uses Blender open movies (Sprite Fright, Cosmos Laundromat, Tears of Steel) [DNL-Hub], [DNL-API].
 - Build them with the same browser editor, in an internal mode, so the editor gets tested before anyone else uses it.
 - Ship manifests and media as static files from a CDN. The earlier infrastructure research says not to serve video from Supabase Storage ([public-lobbies-and-supabase.md](./public-lobbies-and-supabase.md)).
-- Show an attribution screen that uses `credits` for every Clip. CC BY requires it.
+- Show `credits` on Starter Set Clips so the source film is named.
 
-**Phase 2: Room-only Clips**
+**Phase 2: Room-only Clips and Packs**
 
-- The host opens a video on the Host Screen, marks lines and Roles in the editor, and plays. The **video stays local** (§4.3).
+- The player opens a video they already have, or a Pack they downloaded, marks lines and Roles in the editor, and plays. The **video stays local** (§4.3).
 - Only the manifest and portraits go to the Room service. Delete them when the Room closes, with a hard TTL as backup.
-- Offer "Save Clip file" (a zip of the manifest plus media) so a host can reuse a Clip later without any server storage. This is TCV's local-folder model with a proper format.
+- Offer "Save Clip file" (a zip of the manifest plus media) so a player can reuse a Clip later without any server storage. This is TCV's local-folder Pack model with a proper format.
 - If a Clip ever has to be uploaded (for example, a remote Host Screen), upload straight from the browser to object storage with a short-lived token. Vercel Functions reject request bodies over 4.5 MB by default and point to direct client uploads instead (https://vercel.com/docs/functions/limitations, https://vercel.com/docs/vercel-blob/client-upload). Supabase's free-tier file limit is 50 MB (earlier report).
-- Ask the host to confirm they have the right to use the video in a private session. Room-only Clips are never listed or searchable.
+- Room-only Clips are never listed or searchable.
 
-**Phase 3: public Workshop with reporting and takedown**
+**Phase 3: Workshop as Pack discovery, not a host**
 
-- **Publishing:**
-  - Requires an account.
-  - Requires `language`, `age_rating`, `category` and `credits`.
-  - Requires a warranty like the Steam Subscriber Agreement §6.D or DNL EULA §4.1: "you own the rights or have permission".
-  - Media is re-checked server-side: probe duration, size and codecs, and reject anything that isn't data.
+- Follow The Choicer Voicer: players find Packs, download them, and load them locally. Mute Point does not host Pack video.
 - **Discovery:**
   - Filters on language, Role count, length bucket, age rating and category (DNL's set [DNL-WS]).
   - 18+ hidden by default.
   - Sorts: trending this week (DNL's "this week's top 10" [DNL-Site]), most played, newest and top rated.
   - Favorites and playlists.
   - A **post-Dub thumbs vote on the Clip** ("vote on what you play" [DNL-Site]), which gives ranking data from actual plays.
-- **Language check:** run a small non-generative language-ID library on the line text at publish time. Warn, and flag mismatches for review. This targets DNL's most-upvoted content complaint **[secondary]**.
-- **Versioning:** immutable revisions with change notes. A Room pins the revision it loaded. Unpublishing stops future downloads; as on Steam, copies already downloaded can't be recalled (SSA §6.B).
-- **Reporting and takedown:**
-  - A report button on Clips and published Dubs, with reasons: copyright, wrong age rating, wrong language, harassment or a real person, and "this Dub uses my voice" (DNL's extra reason [DNL-EULA] §6.5).
-  - Auto-hide after a threshold of reports, pending review.
-  - A copyright notice address and form with the standard elements (DNL EULA §5; Valve's form https://steamcommunity.com/dmca/create/).
-  - A repeat-infringer policy.
-  - For US safe harbor, register a DMCA designated agent (https://www.copyright.gov/dmca-directory/, 17 U.S.C. § 512). This isn't legal advice; get counsel before launch.
-- **Expect copyrighted uploads.** Both ecosystems are overwhelmingly clips of commercial film and TV (§1.5, §2.5). Without Valve in the middle, Off Script itself receives the notices, hosts the bytes, and pays the egress. Decide early whether the public Workshop accepts only Clips with a declared license (`credits.source_license` not `user-asserted`), or also user-asserted content handled by notice and takedown.
-- **Finished Dubs:** MP4 export from Phase 1 (§4.4). A public Dub feed ("dubs of this Clip", Dub of the Week) can come later. It needs the same reporting, plus consent from every voice in the Dub.
+- **Language check:** run a small non-generative language-ID library on the line text. Warn, and flag mismatches for review. This targets DNL's most-upvoted content complaint **[secondary]**.
+- **Reports:** a report button on listed Packs, with reasons: wrong age rating, wrong language, harassment or a real person, and "this Dub uses my voice" (DNL's extra reason [DNL-EULA] §6.5).
+- **Finished Dubs:** MP4 export from Phase 1 (§4.4). A public Dub feed ("dubs of this Clip", Dub of the Week) can come later.
 
 ---
 
@@ -563,7 +536,6 @@ Recommendation: skip it in the editor. Let creators bring a stem made with any t
 - Whether DNL computes the length, cast-size and role-count tags automatically.
 - Whether "The Cutting Room" is the DNL editor's official name.
 - My reading of DNL's minified ducking code (150 ms padding, 120 ms ramps, 600 ms search).
-- Public-domain status of each Popeye title that could go in the Starter Set.
 - Steam reviews were sampled from the first page of top-rated and recent English reviews (about 20 unique). Steam's JSON review API redirected, and Reddit returned HTTP 403, so Reddit wasn't sampled.
 - Safari and iOS codec support for the proposed Host Screen formats (H.264/AAC MP4; Opus) wasn't checked.
 - The ffmpeg.wasm and Demucs timing numbers come from the projects' own pages on unstated or different hardware. Benchmark on the target devices.

@@ -1,632 +1,516 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
-import { useRoom } from "@/lib/useRoom";
-import { currentLine, linesFor } from "@/game/room";
-import { measureMicDelay, openMic, startRecording, uploadTake, type Recorder } from "@/lib/audio";
-import { levelFromAnalyser, loadClipAudio, peaksForRange, writeLevelAt } from "@/lib/waveform";
-import { Waveform } from "@/components/Waveform";
+import {
+  ArrowDownTrayIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowRightStartOnRectangleIcon,
+  ArrowsRightLeftIcon,
+  CheckIcon,
+  HandThumbUpIcon,
+  LinkIcon,
+  MicrophoneIcon,
+  PencilSquareIcon,
+  PlayIcon,
+  PlusIcon,
+  SparklesIcon,
+  TrashIcon,
+  UserGroupIcon,
+  XCircleIcon,
+} from "@heroicons/react/24/solid";
+import { motion } from "motion/react";
+import { use, useEffect, useState } from "react";
 import { ClipEditor } from "@/components/ClipEditor";
-import type { Clip, Line, Room } from "@/game/types";
-import { createIndexedDbClipLibrary, publishLibraryClip, type StoredClip } from "@/lib/clipLibrary";
-import { hostKeyFor, markHostSeat, storeHostKey, wantsHostSeat } from "@/lib/mediaSession";
+import { ClipPreview, ClipShelf, type ShelfItem } from "@/components/Clips";
+import { MicCheck, RecordView } from "@/components/RecordView";
+import {
+  CloseRoomSheet,
+  Flash,
+  HostKeyForm,
+  modeMenu,
+  ModePicker,
+  Notice,
+  PhasePane,
+  PlayerRow,
+  Recap,
+  RoomBar,
+  RoomSkeleton,
+  Slide,
+  useCancelRound,
+  useRoomNews,
+} from "@/components/RoomParts";
+import { Face } from "@/components/ui/bits";
+import { ActionButton, Button, LinkButton, type Report } from "@/components/ui/Button";
+import type { MenuItem } from "@/components/ui/Menu";
+import { cascade, cascadeItem, settle, spring } from "@/components/ui/motionPresets";
+import { IconButton } from "@/components/ui/Tip";
+import { useToasts } from "@/components/ui/Toasts";
+import { CHEER_MS } from "@/game/room";
+import type { Action, Room } from "@/game/types";
+import { downloadClip } from "@/lib/clipFile";
+import type { StoredClip } from "@/lib/clipLibrary";
+import { clipForRoom } from "@/lib/clipUpload";
+import { hostKeyFor, lastName, markHostSeat, rememberName, storeHostKey, wantsHostSeat } from "@/lib/mediaSession";
+import { useClipSession } from "@/lib/useClipSession";
+import { useMyClips, useStarterClips } from "@/lib/useClips";
+import { useRoom } from "@/lib/useRoom";
+import { youtubeProblem } from "@/lib/youtubeClip";
+
+type Send = (action: Action) => void;
 
 export default function PlayerPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
   const upper = code.toUpperCase();
   const [hello, setHello] = useState<{ type: "join"; code: string; name: string; hostKey?: string } | null>(null);
+  const [askName, setAskName] = useState(false);
+
+  function join(name: string, hostKey = wantsHostSeat(upper) ? hostKeyFor(upper) : "") {
+    setAskName(false);
+    setHello({ type: "join", code: upper, name: name.trim() || "Player", ...(hostKey ? { hostKey } : {}) });
+  }
+
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     if (q.get("seat") === "host") markHostSeat(upper);
-    const hostKey = wantsHostSeat(upper) ? hostKeyFor(upper) : "";
-    setHello({ type: "join", code: upper, name: q.get("name") || "Player", ...(hostKey ? { hostKey } : {}) });
+    const name = q.get("name");
+    const seated = Boolean(sessionStorage.getItem(`playerKey:${upper}`));
+    // Someone who opened a bare join link hasn't said who they are yet.
+    if (!name && !seated) setAskName(true);
+    else join(name || lastName());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [upper]);
-  const { room, youId, playerKey, error, send, clearError } = useRoom(hello);
+
+  const conn = useRoom(hello);
+  const { room, youId, playerKey, error, online, send, clearError } = conn;
+  const clips = useClipSession(room, youId, false, conn.sendSignal, conn.onSignal);
+  const { toast, undoable } = useToasts();
+  const cancelRound = useCancelRound(room, send);
+  useRoomNews(room, youId);
 
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [delayMs, setDelayMs] = useState<number | null>(null);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (!error || !room) return;
+    toast({ text: error, tone: "bad" });
+    clearError();
+  }, [error, room, toast, clearError]);
+  useEffect(() => {
+    if (clips.error) toast({ text: clips.error, tone: "bad" });
+  }, [clips.error, toast]);
+
+  if (askName) return <AskName code={upper} onJoin={join} />;
 
   if (error && !room) {
+    const hostNeeded = /Host hasn't joined|Host key/i.test(error);
     return (
-      <Centered>
-        <p>{error}</p>
-        {/Host hasn't joined|Host key/i.test(error) && (
+      <Notice title={hostNeeded ? "Waiting for the Host" : "Can't join this Room"}>
+        <p className="muted">{error}</p>
+        {hostNeeded && (
           <HostKeyForm
-            code={upper}
+            intro={`Are you the Host of ${upper}? Enter the Host key from the Host Screen's menu.`}
+            action="Join as Host"
             onSaved={(key) => {
               storeHostKey(upper, key);
               markHostSeat(upper);
-              setHello({ type: "join", code: upper, name: hello?.name || "Host", hostKey: key });
+              clearError();
+              join(hello?.name || "Host", key);
             }}
           />
         )}
-      </Centered>
+        <div className="row">
+          <Button look={hostNeeded ? "soft" : "main"} onClick={() => location.reload()}>
+            Try again
+          </Button>
+          <LinkButton href="/" look="plain" icon={ArrowLeftIcon}>
+            Back to start
+          </LinkButton>
+        </div>
+      </Notice>
     );
   }
-  if (!room || !youId) return <Centered>Joining Room {upper}…</Centered>;
+  if (!room || !youId) return <RoomSkeleton label={`Joining Room ${upper}`} />;
   if (room.phase === "closed") {
     return (
-      <Centered>
-        <p>{room.closed?.leftPlayerName ? `${room.closed.leftPlayerName} left. Room closed.` : "Room closed."}</p>
-        <a className="btn" href="/">
+      <Recap room={room}>
+        <LinkButton href="/" look="main">
           Back to start
-        </a>
-      </Centered>
+        </LinkButton>
+      </Recap>
     );
   }
 
   const me = room.players.find((p) => p.id === youId)!;
+  const inRound = room.phase !== "lobby";
+  const items: MenuItem[] = [
+    {
+      id: "copy",
+      label: "Copy join link",
+      icon: LinkIcon,
+      onSelect: () =>
+        void navigator.clipboard
+          ?.writeText(`${location.origin}/play/${upper}`)
+          .then(() => toast({ text: "Join link copied", tone: "good" }))
+          .catch(() => toast({ text: `Couldn't copy. The Room Code is ${upper}.`, tone: "bad" })),
+    },
+    ...(room.phase === "lobby" || room.phase === "assign"
+      ? [{ id: "mode", label: "Recording Mode", icon: UserGroupIcon, choices: modeMenu(room, send) }]
+      : []),
+    ...(room.phase === "record" && delayMs !== null
+      ? [{ id: "mic", label: "Check my mic again", icon: MicrophoneIcon, onSelect: () => setDelayMs(null) }]
+      : []),
+    ...(inRound ? [{ id: "cancel", label: "Cancel this Round", icon: XCircleIcon, onSelect: cancelRound }] : []),
+    me.isHost
+      ? { id: "close", label: "Close Room", icon: ArrowRightStartOnRectangleIcon, danger: true, onSelect: () => setClosing(true) }
+      : {
+          id: "leave",
+          label: "Leave Room",
+          icon: ArrowRightStartOnRectangleIcon,
+          danger: true,
+          onSelect: () => undoable("Leaving. This closes the Room for everyone", () => send({ type: "leave", playerId: youId })),
+        },
+  ];
+
+  const waitingForClip = room.clip && !clips.ready(room.clip);
 
   return (
-    <main>
-      <header className="bar">
-        <strong>Mute Point</strong>
-        <span>
-          {me.name} {me.isHost ? "(Host)" : ""}
-        </span>
-        <span>{upper}</span>
-        <button onClick={() => send({ type: "leave", playerId: youId })}>Leave</button>
-      </header>
+    <main className={room.phase === "record" ? "narrow" : undefined}>
+      <RoomBar code={upper} items={items} online={online} />
+      <CloseRoomSheet open={closing} code={upper} onClose={() => setClosing(false)} send={send} />
       {typeof window !== "undefined" && !window.isSecureContext && (
-        <p className="error">Microphone access on phones needs HTTPS. Open this Room over HTTPS to record.</p>
+        <p className="error">Phones only allow the mic over HTTPS. Open this Room with an https:// address to record.</p>
+      )}
+      {waitingForClip && (
+        <div className="panel row" role="status">
+          <span className="grow">Getting the Clip from the Player who submitted it.</span>
+          <Button onClick={() => clips.resend(room.clip!.id)}>Ask again</Button>
+        </div>
       )}
 
-      {error && (
-        <button onClick={clearError}>
-          {error} (tap to dismiss)
-        </button>
-      )}
-
-      {delayMs === null ? (
-        <MicCheck stream={stream} setStream={setStream} onDone={setDelayMs} />
-      ) : (
-        <>
-          {room.phase === "lobby" && <LobbyView room={room} youId={youId} send={send} />}
-          {room.phase === "assign" && <AssignView room={room} youId={youId} send={send} />}
-          {room.phase === "record" && (
-            <RecordView
-              room={room}
-              youId={youId}
-              playerKey={playerKey ?? ""}
-              send={send}
-              stream={stream!}
-              delayMs={delayMs}
-              setDelayMs={setDelayMs}
-            />
-          )}
-          {(room.phase === "watch" || room.phase === "cheer") && <CheerView room={room} youId={youId} send={send} />}
-          {me.isHost && room.phase !== "lobby" && (
-            <button onClick={() => send({ type: "cancelDub" })}>Cancel this Dub</button>
-          )}
-        </>
-      )}
+      <PhasePane phase={room.phase}>
+        {room.phase === "lobby" && <LobbyView room={room} youId={youId} playerKey={playerKey ?? ""} send={send} />}
+        {room.phase === "assign" && <AssignView room={room} youId={youId} send={send} canStart={clips.everyoneHas(room.clip)} onBack={cancelRound} />}
+        {room.phase === "record" && delayMs === null && <MicCheck stream={stream} setStream={setStream} onDone={setDelayMs} />}
+        {room.phase === "record" && delayMs !== null && stream && !waitingForClip && (
+          <RecordView
+            room={room}
+            clip={clips.resolve(room.clip)!}
+            youId={youId}
+            playerKey={playerKey ?? ""}
+            send={send}
+            stream={stream}
+            delayMs={delayMs}
+            setDelayMs={setDelayMs}
+          />
+        )}
+        {(room.phase === "watch" || room.phase === "cheer") && <CheerView room={room} youId={youId} send={send} />}
+      </PhasePane>
     </main>
   );
 }
 
-function Centered({ children }: { children: React.ReactNode }) {
-  return <main>{children}</main>;
-}
-
-function HostKeyForm({ code, onSaved }: { code: string; onSaved: (key: string) => void }) {
-  const [key, setKey] = useState("");
+function AskName({ code, onJoin }: { code: string; onJoin: (name: string) => void }) {
+  const [name, setName] = useState("");
+  useEffect(() => setName(lastName()), []);
   return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (key.trim()) onSaved(key.trim());
-      }}
-    >
-      <p>If you are the Host, enter the Host key from the device that created Room {code}.</p>
-      <input value={key} onChange={(e) => setKey(e.target.value)} aria-label="Host key" />
-      <button>Join as Host</button>
-    </form>
-  );
-}
-
-type Send = (a: Parameters<ReturnType<typeof useRoom>["send"]>[0]) => void;
-
-function MicCheck({
-  stream,
-  setStream,
-  onDone,
-}: {
-  stream: MediaStream | null;
-  setStream: (s: MediaStream) => void;
-  onDone: (ms: number) => void;
-}) {
-  const [status, setStatus] = useState("Three beeps will play so we can measure your microphone delay.");
-  const [measured, setMeasured] = useState<number | null>(null);
-  const ran = useRef(false);
-
-  useEffect(() => {
-    if (ran.current) return;
-    ran.current = true;
-    (async () => {
-      try {
-        const mic = stream ?? (await openMic());
-        setStream(mic);
-        const ms = await measureMicDelay(mic);
-        setMeasured(ms);
-        setStatus(`Your microphone delay is about ${ms} ms. Adjust it if lines land late or early.`);
-      } catch {
-        setStatus("Couldn't use the microphone. Allow mic access, then reload this page.");
-      }
-    })();
-  }, [stream, setStream]);
-
-  return (
-    <section className="stack">
-      <h2>Microphone check</h2>
-      <p>{status}</p>
-      {measured !== null && (
-        <>
-          <label className="row">
-            {measured} ms
-            <input type="range" min={0} max={600} value={measured} onChange={(e) => setMeasured(Number(e.target.value))} className="grow" />
-          </label>
-          <button onClick={() => onDone(measured)}>Continue</button>
-        </>
-      )}
-    </section>
-  );
-}
-
-function LobbyView({ room, youId, send }: { room: Room; youId: string; send: Send }) {
-  const me = room.players.find((p) => p.id === youId)!;
-  const [clips, setClips] = useState<Clip[]>([]);
-  const [mine, setMine] = useState<StoredClip[]>([]);
-  const [editing, setEditing] = useState(false);
-  const [picking, setPicking] = useState<string | null>(null);
-  const hostKey = typeof localStorage !== "undefined" ? hostKeyFor(room.code) : "";
-  useEffect(() => {
-    fetch("/clips/index.json")
-      .then((r) => r.json())
-      .then((ids: string[]) => Promise.all(ids.map((id) => fetch(`/clips/${id}/clip.json`).then((r) => r.json()))))
-      .then(setClips);
-    void createIndexedDbClipLibrary()
-      .list()
-      .then(setMine)
-      .catch(() => setMine([]));
-  }, []);
-
-  if (!me.isHost) {
-    return (
-      <section className="stack">
-        <h2>Waiting for the Host to pick a Clip</h2>
-        <p>Suggest a Clip:</p>
-        {clips.map((c) => (
-          <button key={c.id} onClick={() => send({ type: "suggestClip", clipId: c.id })}>
-            {c.title}
-            {c.ageRating === "16+" ? " · 16+" : ""}
-            {room.suggestions.some((s) => s.playerId === youId && s.clipId === c.id) ? " (suggested)" : ""}
-          </button>
-        ))}
-      </section>
-    );
-  }
-
-  if (editing) return <ClipEditor code={room.code} hostKey={hostKey} onCancel={() => setEditing(false)} onReady={(clip) => send({ type: "pickClip", clip })} />;
-
-  return (
-    <section className="stack">
-      <h2>Pick a Clip</h2>
-      <div className="row">
-        <button onClick={() => send({ type: "setRecordingMode", mode: "together" })}>
-          Together{room.recordingMode === "together" ? " (on)" : ""}
-        </button>
-        <button onClick={() => send({ type: "setRecordingMode", mode: "inTurns" })}>
-          In Turns{room.recordingMode === "inTurns" ? " (on)" : ""}
-        </button>
-      </div>
-      <h3>Starter Set</h3>
-      {clips.map((c) => {
-        const suggestions = room.suggestions.filter((s) => s.clipId === c.id).length;
-        return (
-          <button key={c.id} onClick={() => send({ type: "pickClip", clip: c })}>
-            {c.title} · {c.roles.length} Roles
-            {c.ageRating === "16+" ? " · 16+" : ""}
-            {suggestions > 0 ? ` · ${suggestions} suggested` : ""}
-          </button>
-        );
-      })}
-      <p className="muted">
-        Starter Set Clips come from freely licensed Blender Open Movies. Famous movie and streamer scenes are not included.
-        Save those on this device only if you have the right to use them.
-      </p>
-      {clips[0]?.credits && <p className="muted">{clips.map((c) => c.credits).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ")}</p>}
-      <h3>My Clips</h3>
-      {mine.length === 0 && <p className="muted">No saved Clips on this device yet.</p>}
-      {mine.map((entry) => (
-        <div key={entry.clip.id} className="row">
-          <button
-            className="grow"
-            disabled={picking === entry.clip.id}
-            onClick={async () => {
-              setPicking(entry.clip.id);
-              try {
-                send({ type: "pickClip", clip: await publishLibraryClip(room.code, hostKey, entry) });
-              } catch {
-                alert("Couldn't load that Clip into the Room.");
-              }
-              setPicking(null);
-            }}
-          >
-            {picking === entry.clip.id ? "Loading…" : entry.clip.title}
-          </button>
-          <button
-            onClick={async () => {
-              await createIndexedDbClipLibrary().remove(entry.clip.id);
-              setMine(await createIndexedDbClipLibrary().list());
-            }}
-          >
-            Delete
-          </button>
-        </div>
-      ))}
-      <button onClick={() => clips.length && send({ type: "pickClip", clip: clips[Math.floor(Math.random() * clips.length)] })}>
-        Random Clip
-      </button>
-      <button onClick={() => setEditing(true)}>Make a Clip</button>
-    </section>
-  );
-}
-
-function AssignView({ room, youId, send }: { room: Room; youId: string; send: Send }) {
-  const me = room.players.find((p) => p.id === youId)!;
-  const clip = room.clip!;
-  if (!me.isHost) {
-    const mine = clip.roles.filter((r) => room.assignments[r.id] === youId);
-    return (
-      <section className="stack">
-        <h2>{clip.title}</h2>
-        <p>The Host is assigning Roles.</p>
-        <p>Your Roles: {mine.length ? mine.map((r) => r.name).join(", ") : "none yet, you're watching this Round"}</p>
-      </section>
-    );
-  }
-  return (
-    <section className="stack">
-      <h2>Assign Roles for {clip.title}</h2>
-      {clip.roles.map((role) => (
-        <label key={role.id} className="row">
-          <span className="grow">{role.name}</span>
-          <select
-            value={room.assignments[role.id] ?? ""}
-            onChange={(e) => send({ type: "assignRole", roleId: role.id, playerId: e.target.value || null })}
-          >
-            <option value="">Original audio</option>
-            {room.players.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
-      <div className="row">
-        <button onClick={() => send({ type: "autoAssign" })}>Auto-assign</button>
-        <button onClick={() => send({ type: "startRecording" })}>Start recording</button>
-      </div>
-    </section>
-  );
-}
-
-function RecordView({
-  room,
-  youId,
-  playerKey,
-  send,
-  stream,
-  delayMs,
-  setDelayMs,
-}: {
-  room: Room;
-  youId: string;
-  playerKey: string;
-  send: Send;
-  stream: MediaStream;
-  delayMs: number;
-  setDelayMs: (n: number) => void;
-}) {
-  const clip = room.clip!;
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const recorder = useRef<Recorder | null>(null);
-  const analyser = useRef<AnalyserNode | null>(null);
-  const audioCtx = useRef<AudioContext | null>(null);
-  const abortTake = useRef(false);
-  const saving = useRef(false);
-  const stopAt = useRef<number | null>(null);
-  const capturing = useRef(false);
-  const [mode, setMode] = useState<"listen" | "ready" | "recording" | "saving">("listen");
-  const [nowMs, setNowMs] = useState(0);
-  const [original, setOriginal] = useState<number[]>([]);
-  const [live, setLive] = useState<number[] | null>(null);
-  const [recordError, setRecordError] = useState<string | null>(null);
-
-  const mine = linesFor(room, youId);
-  const line = currentLine(room, youId);
-  const hasTake = line ? Boolean(room.takes[youId]?.[line.id]) : false;
-  const lineIndex = line ? mine.findIndex((l) => l.id === line.id) : 0;
-  const role = line ? clip.roles.find((r) => r.id === line.roleId) : undefined;
-
-  useEffect(() => {
-    const ctx = new AudioContext();
-    const source = ctx.createMediaStreamSource(stream);
-    const node = ctx.createAnalyser();
-    node.fftSize = 2048;
-    source.connect(node);
-    audioCtx.current = ctx;
-    analyser.current = node;
-    void ctx.resume();
-    return () => {
-      source.disconnect();
-      void ctx.close();
-    };
-  }, [stream]);
-
-  useEffect(() => {
-    if (!line) return;
-    let gone = false;
-    loadClipAudio(clip.videoUrl)
-      .then((buffer) => {
-        if (!gone) setOriginal(peaksForRange(buffer.getChannelData(0), buffer.sampleRate, line.startMs, line.endMs));
-      })
-      .catch(() => {
-        if (!gone) setOriginal([]);
-      });
-    return () => {
-      gone = true;
-    };
-  }, [clip.videoUrl, line]);
-
-  useEffect(() => {
-    if (!line || hasTake) return;
-    void hearLine(line);
-    // Auto-play the original when a new Current Line appears.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [line?.id]);
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    let frame = 0;
-    const stopIfNeeded = () => {
-      if (stopAt.current === null || v.currentTime * 1000 < stopAt.current) return false;
-      v.pause();
-      const endedAt = stopAt.current;
-      stopAt.current = null;
-      if (mode === "listen") setMode("ready");
-      return true;
-    };
-    const tick = () => {
-      setNowMs(v.currentTime * 1000);
-      if (!stopIfNeeded() && capturing.current && analyser.current) {
-        const t = line ? (v.currentTime * 1000 - line.startMs) / Math.max(1, line.endMs - line.startMs) : 0;
-        const level = levelFromAnalyser(analyser.current);
-        setLive((prev) => writeLevelAt(prev ?? Array.from({ length: original.length || 64 }, () => 0), t, level));
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    v.addEventListener("timeupdate", stopIfNeeded);
-    frame = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(frame);
-      v.removeEventListener("timeupdate", stopIfNeeded);
-    };
-  }, [mode, line, delayMs, room.code, youId, original.length]);
-
-  async function hearLine(target: Line) {
-    const v = videoRef.current;
-    if (!v) return;
-    setMode("listen");
-    setLive(null);
-    v.muted = false;
-    v.volume = 1;
-    stopAt.current = target.endMs;
-    await seekVideo(v, target.startMs);
-    try {
-      await v.play();
-    } catch {
-      setMode("ready");
-    }
-  }
-
-  async function startTake() {
-    if (!line) return;
-    if (hasTake) send({ type: "redoLine" });
-    const v = videoRef.current;
-    abortTake.current = false;
-    saving.current = false;
-    try {
-      recorder.current = startRecording(stream);
-    } catch {
-      setRecordError("Couldn't start recording. Check microphone access and reload.");
-      return;
-    }
-    setRecordError(null);
-    capturing.current = true;
-    setLive(Array.from({ length: original.length || 64 }, () => 0));
-    setMode("recording");
-    void audioCtx.current?.resume();
-    if (v) {
-      v.muted = true;
-      v.volume = 0;
-      stopAt.current = line.endMs;
-      await seekVideo(v, line.startMs);
-      await v.play().catch(() => {});
-    }
-  }
-
-  async function finishTake(_endedAt?: number) {
-    if (!line || !recorder.current || saving.current) return;
-    saving.current = true;
-    capturing.current = false;
-    setMode("saving");
-    videoRef.current?.pause();
-    stopAt.current = null;
-    const blob = await recorder.current.stop();
-    recorder.current = null;
-    setLive(null);
-    if (abortTake.current) {
-      setMode("ready");
-      return;
-    }
-    try {
-      const url = await uploadTake(room.code, youId, line.id, blob, playerKey);
-      send({ type: "submitTake", lineId: line.id, url, delayMs });
-      setMode("ready");
-      if (room.recordingMode === "together" && lineIndex === mine.length - 1) {
-        send({ type: "finishRecording" });
-      }
-    } catch {
-      setRecordError("Upload failed. Record the line again.");
-      setMode("ready");
-    }
-  }
-
-  async function redo() {
-    videoRef.current?.pause();
-    stopAt.current = null;
-    capturing.current = false;
-    setLive(null);
-    if (mode === "recording" && recorder.current) {
-      abortTake.current = true;
-      const blob = await recorder.current.stop();
-      recorder.current = null;
-      void blob;
-    }
-    if (hasTake) send({ type: "redoLine" });
-    setMode("ready");
-  }
-
-  if (room.done[youId] || (room.recordingMode === "together" && mine.length === 0)) {
-    return (
-      <section className="stack">
-        <h2>{mine.length ? "You're done!" : "You're watching this Round"}</h2>
-        <p>Waiting for everyone else…</p>
-        <ProgressList room={room} />
-      </section>
-    );
-  }
-
-  if (!line) {
-    return (
-      <section className="stack">
-        <h2>{room.recordingMode === "inTurns" ? "Waiting for your turn…" : "Finishing up…"}</h2>
-        <ProgressList room={room} />
-      </section>
-    );
-  }
-
-  const playhead = Math.max(0, Math.min(1, (nowMs - line.startMs) / (line.endMs - line.startMs)));
-  const lastLine = lineIndex === mine.length - 1;
-
-  return (
-    <section className="stack">
-      <video
-        ref={videoRef}
-        src={clip.videoUrl}
-        playsInline
-        preload="metadata"
-        onLoadedMetadata={() => {
-          if (!hasTake) void hearLine(line);
+    <Notice title={`Join Room ${code}`}>
+      <form
+        className="panel stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          rememberName(name);
+          onJoin(name);
         }}
-      />
-      <p className="row">
-        {role?.portrait && <img src={role.portrait} alt="" width={32} height={32} />}
-        <span>
-          {role?.name}: {line.text}
-        </span>
-      </p>
-      <Waveform original={original} live={mode === "recording" ? live : null} playhead={mode === "listen" || mode === "recording" ? playhead : 0} />
-      <p>
-        Line {lineIndex + 1} of {mine.length}
-      </p>
-      <p>
-        {mode === "listen"
-          ? "Listen to the original line."
-          : mode === "recording"
-            ? "Voicing this line. Press Stop when you finish, or hit Redo to start over."
-            : hasTake
-              ? "Take saved. You cannot hear it until the Dub."
-              : "Now voice the line."}
-      </p>
-      {recordError && <p className="error">{recordError}</p>}
-      <div className="row">
-        <button onClick={() => hearLine(line)} disabled={mode === "recording" || mode === "saving"}>
-          Hear clip again
-        </button>
-        {mode === "recording" ? (
-          <button onClick={() => finishTake()}>Stop</button>
-        ) : (
-          <button onClick={startTake} disabled={mode === "listen" || mode === "saving"}>
-            {mode === "saving" ? "Saving…" : "Record"}
-          </button>
-        )}
-        <button onClick={redo} disabled={mode === "listen" || mode === "saving" || (!hasTake && mode !== "recording")}>
-          Redo
-        </button>
-        {hasTake &&
-          (room.recordingMode === "together" && lastLine ? (
-            <button onClick={() => send({ type: "finishRecording" })}>Done</button>
-          ) : (
-            <button onClick={() => send({ type: "nextLine" })}>Next</button>
-          ))}
-      </div>
-      <label className="row">
-        Mic delay {delayMs} ms
-        <input type="range" min={-200} max={600} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} className="grow" />
-      </label>
-    </section>
+      >
+        <label>
+          Your name
+          <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} placeholder="Sam" autoComplete="nickname" autoFocus />
+        </label>
+        <Button look="main" type="submit" icon={ArrowRightIcon} block>
+          Join Room
+        </Button>
+      </form>
+    </Notice>
   );
 }
 
-function seekVideo(video: HTMLVideoElement, startMs: number) {
-  const target = startMs / 1000;
-  if (Math.abs(video.currentTime - target) < 0.05) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      video.removeEventListener("seeked", done);
-      resolve();
-    };
-    video.addEventListener("seeked", done);
-    video.currentTime = target;
-    window.setTimeout(done, 400);
-  });
+function LobbyView({ room, youId, playerKey, send }: { room: Room; youId: string; playerKey: string; send: Send }) {
+  const me = room.players.find((p) => p.id === youId)!;
+  const starter = useStarterClips();
+  const { mine, remove, restore, refresh } = useMyClips();
+  const { toast } = useToasts();
+  /** A saved Clip to edit, or "new" to make one. */
+  const [editing, setEditing] = useState<StoredClip | "new" | null>(null);
+  const [cameBack, setCameBack] = useState(false);
+  const [open, setOpen] = useState<{ item: ShelfItem; artId: string } | null>(null);
+  const mySuggestion = room.suggestions.find((s) => s.playerId === youId)?.clipId;
+
+  async function submit(entry: StoredClip, report?: Report) {
+    try {
+      const problem = await youtubeProblem(entry.clip.videoUrl);
+      if (problem) throw new Error(problem);
+      send({ type: "submitClip", clip: await clipForRoom(room.code, youId, playerKey, entry, report) });
+      return true;
+    } catch (err) {
+      toast({ text: err instanceof Error ? err.message : "Couldn't send this Clip to the Room.", tone: "bad" });
+      return false;
+    }
+  }
+
+  function leaveEditor() {
+    setCameBack(true);
+    setEditing(null);
+    void refresh();
+  }
+
+  if (editing) {
+    return (
+      <Slide key="editor" from="right">
+        <ClipEditor start={editing === "new" ? undefined : editing} onSubmit={submit} onClose={leaveEditor} />
+      </Slide>
+    );
+  }
+
+  const submitted = room.submittedClips.map((s) => ({
+    clip: s.clip,
+    note: `from ${room.players.find((p) => p.id === s.playerId)?.name ?? "a Player"}`,
+  }));
+
+  function actions(item: ShelfItem) {
+    const stored = mine.find((m) => m.clip.id === item.clip.id);
+    const inRoom = room.submittedClips.some((s) => s.clip.id === item.clip.id);
+    if (stored && !inRoom) {
+      return (
+        <>
+          <IconButton
+            label="Delete"
+            icon={TrashIcon}
+            onClick={() => {
+              setOpen(null);
+              void remove(stored);
+              toast({ text: `Deleted “${stored.clip.title}”`, ms: 7000, action: { label: "Undo", run: () => void restore(stored) } });
+            }}
+          />
+          <IconButton label={stored.video ? "Download Clip" : "Download script"} icon={ArrowDownTrayIcon} onClick={() => void downloadClip(stored)} />
+          <IconButton
+            label="Edit"
+            icon={PencilSquareIcon}
+            onClick={() => {
+              setOpen(null);
+              setEditing(stored);
+            }}
+          />
+          <ActionButton block busyLabel="Sending Clip" onAction={async (report) => {
+            if (!(await submit(stored, report))) return false;
+            toast({ text: `“${stored.clip.title}” is in the Room`, tone: "good" });
+            window.setTimeout(() => setOpen(null), 650);
+            return true;
+          }}>
+            Submit to Room
+          </ActionButton>
+        </>
+      );
+    }
+    if (me.isHost) {
+      return (
+        <Button
+          look="main"
+          block
+          icon={PlayIcon}
+          onClick={() => {
+            setOpen(null);
+            send(inRoom ? { type: "beginClip", clipId: item.clip.id } : { type: "pickClip", clip: item.clip });
+          }}
+        >
+          Begin this Clip
+        </Button>
+      );
+    }
+    if (inRoom) return <p className="muted">The Host can begin this Clip.</p>;
+    const suggested = mySuggestion === item.clip.id;
+    return (
+      <Button
+        look="main"
+        block
+        icon={suggested ? CheckIcon : HandThumbUpIcon}
+        disabled={suggested}
+        onClick={() => {
+          setOpen(null);
+          send({ type: "suggestClip", clipId: item.clip.id });
+        }}
+      >
+        {suggested ? "You suggested this" : "Suggest this Clip"}
+      </Button>
+    );
+  }
+
+  return (
+    <Slide key="lobby" className="lobby" from={cameBack ? "left" : "none"}>
+      <PlayerRow room={room} youId={youId} />
+      <div className="lobby-head">
+        <h1>{me.isHost ? "Pick a Clip to begin" : "Suggest a Clip"}</h1>
+        <ModePicker room={room} send={send} />
+      </div>
+      <ClipShelf
+        id="starter"
+        title="Starter Set"
+        loading={starter.state === "loading"}
+        items={starter.clips.map((clip) => ({
+          clip,
+          votes: room.suggestions.filter((s) => s.clipId === clip.id).length,
+        }))}
+        empty={
+          <>
+            The Starter Set didn't load. <Button onClick={starter.retry}>Try again</Button>
+          </>
+        }
+        onOpen={(item, artId) => setOpen({ item, artId })}
+      />
+      {mine.length > 0 && (
+        <ClipShelf id="mine" title="My Clips" items={mine.map((m) => ({ clip: m.clip, video: m.video }))} onOpen={(item, artId) => setOpen({ item, artId })} />
+      )}
+      {/* Last, so a Clip arriving never moves the cards someone is about to tap. */}
+      {submitted.length > 0 && <ClipShelf id="submitted" title="In this Room" items={submitted} onOpen={(item, artId) => setOpen({ item, artId })} />}
+      <div className="dock row">
+        <Button icon={PlusIcon} onClick={() => setEditing("new")}>
+          Make a Clip
+        </Button>
+        {me.isHost && (
+          <Button
+            icon={SparklesIcon}
+            disabled={!starter.clips.length}
+            onClick={() => {
+              const clip = starter.clips[Math.floor(Math.random() * starter.clips.length)];
+              setOpen({ item: { clip }, artId: `starter-${clip.id}` });
+            }}
+          >
+            Surprise us
+          </Button>
+        )}
+      </div>
+      <ClipPreview open={open} players={room.players} onClose={() => setOpen(null)} actions={actions} />
+    </Slide>
+  );
 }
 
-function ProgressList({ room }: { room: Room }) {
+function AssignView({ room, youId, send, canStart, onBack }: { room: Room; youId: string; send: Send; canStart: boolean; onBack: () => void }) {
+  const { toast } = useToasts();
+  const me = room.players.find((p) => p.id === youId)!;
+  const host = room.players.find((p) => p.isHost);
+  const clip = room.clip!;
+  const anyone = clip.roles.some((r) => room.assignments[r.id]);
+
+  function shareEvenly() {
+    const before = room.assignments;
+    send({ type: "autoAssign" });
+    toast({
+      text: "Roles shared evenly",
+      ms: 6000,
+      action: { label: "Undo", run: () => clip.roles.forEach((r) => send({ type: "assignRole", roleId: r.id, playerId: before[r.id] ?? null })) },
+    });
+  }
+
   return (
-    <ul className="stack">
-      {room.players.map((p) => {
-        const total = linesFor(room, p.id).length;
-        const done = Object.keys(room.takes[p.id] ?? {}).length;
-        return (
-          <li key={p.id} className="row">
-            <span className="grow">{p.name}</span>
-            <span>{total === 0 ? "watching" : room.done[p.id] ? "done" : `${done}/${total}`}</span>
-          </li>
-        );
-      })}
-    </ul>
+    <section className="lobby">
+      <div className="lobby-head">
+        <div>
+          <h1>Who voices whom?</h1>
+          <p className="muted">{clip.title}. Anyone can change this.</p>
+        </div>
+        <ModePicker room={room} send={send} />
+      </div>
+      <motion.ul className="roles" variants={cascade} initial="hidden" animate="shown">
+        {clip.roles.map((role) => {
+          const count = clip.lines.filter((l) => l.roleId === role.id).length;
+          const holder = room.assignments[role.id] ?? null;
+          return (
+            <motion.li key={role.id} className="panel role" variants={cascadeItem}>
+              <Flash value={holder} />
+              <span className="role-who">
+                <Face name={role.name} src={role.portrait} color={role.color} />
+                <span>
+                  <b>{role.name}</b>
+                  <small>
+                    {count} {count === 1 ? "line" : "lines"}
+                  </small>
+                </span>
+              </span>
+              <div className="chips" role="group" aria-label={`Who voices ${role.name}`}>
+                {[...room.players.map((p) => ({ id: p.id as string | null, name: p.id === youId ? `${p.name} (you)` : p.name })), { id: null, name: "Original audio" }].map(
+                  (option) => (
+                    <button
+                      key={option.id ?? "original"}
+                      type="button"
+                      className="chip"
+                      aria-pressed={holder === option.id}
+                      onClick={() => holder !== option.id && send({ type: "assignRole", roleId: role.id, playerId: option.id })}
+                    >
+                      {holder === option.id && <motion.span layoutId={`pick-${role.id}`} className="chip-pill" transition={spring} />}
+                      <span>{option.name}</span>
+                    </button>
+                  ),
+                )}
+              </div>
+            </motion.li>
+          );
+        })}
+      </motion.ul>
+      <div className="dock row">
+        <Button look="plain" icon={ArrowLeftIcon} onClick={onBack}>
+          Other Clips
+        </Button>
+        <Button icon={ArrowsRightLeftIcon} onClick={shareEvenly}>
+          Share evenly
+        </Button>
+        {me.isHost ? (
+          <Button look="main" icon={MicrophoneIcon} disabled={!canStart || !anyone} onClick={() => send({ type: "startRecording" })}>
+            Start recording
+          </Button>
+        ) : (
+          <p className="muted small">{host?.name ?? "The Host"} starts the recording.</p>
+        )}
+      </div>
+      {!canStart && <p className="muted">Waiting for every device to get the Clip.</p>}
+    </section>
   );
 }
 
 function CheerView({ room, youId, send }: { room: Room; youId: string; send: Send }) {
   const cheered = room.cheers[youId];
+  const others = room.players.filter((p) => p.id !== youId);
+  const name = others.find((p) => p.id === cheered)?.name;
   return (
     <section className="stack">
-      <h2>{room.phase === "watch" ? "Watch the Host Screen" : "Cheer one other Player"}</h2>
-      {room.players
-        .filter((p) => p.id !== youId)
-        .map((p) => (
-          <button key={p.id} disabled={Boolean(cheered)} onClick={() => send({ type: "cheer", targetId: p.id })}>
-            Cheer {p.name}
-            {cheered === p.id ? " (sent)" : ""}
-          </button>
-        ))}
+      <h1>{cheered ? `You cheered ${name}` : room.phase === "watch" ? "Eyes on the Host Screen" : "Who was best?"}</h1>
+      <p className="muted">{others.length === 0 ? "Invite a friend next time, then you can Cheer each other." : "You get one Cheer each Round."}</p>
+      {room.phase === "cheer" && !cheered && others.length > 0 && (
+        <p className="cheer-clock" style={{ "--for": `${CHEER_MS}ms` } as React.CSSProperties}>
+          Cheers close in {CHEER_MS / 1000} seconds
+        </p>
+      )}
+      <div className="cheers">
+        {others.map((p) => {
+          const picked = cheered === p.id;
+          return (
+            <motion.button
+              key={p.id}
+              type="button"
+              className={`cheer${picked ? " is-picked" : ""}`}
+              disabled={Boolean(cheered)}
+              animate={picked ? { scaleX: [1, 1.12, 0.94, 1], scaleY: [1, 0.78, 1.1, 1] } : { opacity: cheered ? 0.4 : 1 }}
+              transition={picked ? { duration: 0.45, ease: "easeOut" } : spring}
+              onClick={() => send({ type: "cheer", targetId: p.id })}
+            >
+              <motion.span animate={picked ? { y: [0, 6, -34, 0], rotate: [0, 8, -18, 0], scale: [1, 0.9, 1.5, 1] } : {}} transition={{ duration: 0.55, ease: "easeOut" }}>
+                <HandThumbUpIcon className="icon-l" aria-hidden="true" />
+              </motion.span>
+              Cheer {p.name}
+              {picked && <motion.i className="ring" aria-hidden="true" initial={{ scale: 0.7, opacity: 0.9 }} animate={{ scale: 1.5, opacity: 0 }} transition={{ ...settle, delay: 0.1 }} />}
+            </motion.button>
+          );
+        })}
+      </div>
     </section>
   );
 }

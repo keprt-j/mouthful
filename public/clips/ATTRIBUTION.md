@@ -1,6 +1,6 @@
 # Starter Set attribution
 
-These Clips are trimmed from Blender Open Movies. They are not original Mute Point footage.
+These Clips are trimmed from Blender Open Movies. They are not original Mouthful footage.
 
 - Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0
 - Sprite Fright, (CC) Blender Foundation | studio.blender.org, CC BY

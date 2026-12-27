@@ -2,6 +2,8 @@ import type { Action, Clip, RecordingMode } from "../game/types";
 
 const TYPES = new Set([
   "pickClip",
+  "submitClip",
+  "beginClip",
   "suggestClip",
   "setRecordingMode",
   "assignRole",
@@ -29,12 +31,15 @@ export function parseAction(raw: unknown): Action | null {
   const action = raw as Record<string, unknown>;
   if (typeof action.type !== "string" || !TYPES.has(action.type)) return null;
   switch (action.type) {
-    case "pickClip": {
+    case "pickClip":
+    case "submitClip": {
       const clip = action.clip as Clip | undefined;
       return clip && typeof clip === "object" && typeof clip.id === "string" && Array.isArray(clip.lines)
-        ? { type: "pickClip", clip }
+        ? { type: action.type, clip }
         : null;
     }
+    case "beginClip":
+      return str(action.clipId) ? { type: "beginClip", clipId: action.clipId } : null;
     case "suggestClip":
       return str(action.clipId) ? { type: "suggestClip", clipId: action.clipId } : null;
     case "setRecordingMode":

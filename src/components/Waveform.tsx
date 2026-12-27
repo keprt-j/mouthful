@@ -28,6 +28,14 @@ export function Waveform({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
       const mid = height / 2;
+      const tone = getComputedStyle(canvas);
+      const originalColor = tone.getPropertyValue("--wave-original").trim() || "#e23b3b";
+      const liveColor = tone.getPropertyValue("--wave-live").trim() || "#e8b44b";
+      const playheadColor = tone.getPropertyValue("--wave-playhead").trim() || "#e4dcd0";
+      if (live?.length) {
+        ctx.fillStyle = "rgba(232, 180, 75, 0.2)";
+        ctx.fillRect(0, 0, width, height);
+      }
       const drawWave = (peaks: number[], color: string) => {
         if (!peaks.length) return;
         ctx.fillStyle = color;
@@ -37,10 +45,10 @@ export function Waveform({
           ctx.fillRect(i * bar, mid - h / 2, Math.max(1, bar - 1), h);
         });
       };
-      drawWave(original, "#888");
-      if (live) drawWave(live, "#111");
+      drawWave(original, originalColor);
+      if (live) drawWave(live, liveColor);
       const x = Math.max(0, Math.min(1, playhead)) * width;
-      ctx.fillStyle = "#111";
+      ctx.fillStyle = playheadColor;
       ctx.fillRect(x, 0, 2, height);
     };
     draw();
@@ -49,5 +57,11 @@ export function Waveform({
     return () => observer.disconnect();
   }, [original, live, playhead]);
 
-  return <canvas ref={ref} className="wave-canvas" aria-label="Line waveform" />;
+  return (
+    <canvas
+      ref={ref}
+      className={`wave-canvas${live?.length ? " has-take" : ""}`}
+      aria-label="Line waveform"
+    />
+  );
 }

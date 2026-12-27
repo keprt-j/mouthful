@@ -1,73 +1,85 @@
 "use client";
 
+import { ArrowRightIcon, FilmIcon, PlusIcon } from "@heroicons/react/24/solid";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { storeHostKey } from "@/lib/mediaSession";
+import { useEffect, useState } from "react";
+import { Burst } from "@/components/Burst";
+import { ActionButton, Button } from "@/components/ui/Button";
+import { CodeInput } from "@/components/ui/bits";
+import { useToasts } from "@/components/ui/Toasts";
+import { Wordmark } from "@/components/Wordmark";
+import { lastName, rememberName } from "@/lib/mediaSession";
+import { openRoom } from "@/lib/openRoom";
+import { isRoomCode } from "@/lib/roomCode";
 
 export default function Home() {
   const router = useRouter();
+  const { toast } = useToasts();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setName((n) => n || lastName()), []);
 
-  async function createRoom() {
-    setBusy(true);
-    setError(null);
+  const ready = isRoomCode(code);
+
+  async function create() {
+    rememberName(name);
     try {
-      const res = await fetch("/api/rooms", { method: "POST" });
-      if (!res.ok) throw new Error();
-      const { code, hostKey } = await res.json();
-      storeHostKey(code, hostKey);
-      router.push(`/screen/${code}?name=${encodeURIComponent(name || "Host")}`);
-    } catch {
-      setError("Couldn't create a Room. Check your connection and try again.");
-      setBusy(false);
+      router.push(await openRoom(name));
+    } catch (err) {
+      toast({ text: err instanceof Error ? err.message : "Couldn't create a Room. Try again.", tone: "bad" });
+      return false;
     }
   }
 
-  function joinRoom() {
-    router.push(`/play/${code.toUpperCase()}?name=${encodeURIComponent(name || "Player")}`);
-  }
-
   return (
-    <main>
-      <h1>Mute Point</h1>
-      <p>Hear the line, then voice it.</p>
+    <main className="home">
+      <Burst />
+      <Wordmark size="lg" />
+      <p className="lede">Take a scene, voice it with your friends, and watch what you made.</p>
 
-      <label className="stack">
+      <label className="name-field">
         Your name
-        <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} placeholder="Sam" autoComplete="nickname" />
+        <input
+          value={name}
+          maxLength={20}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => setName((n) => n.trim())}
+          placeholder="Sam"
+          autoComplete="nickname"
+        />
       </label>
 
-      <button onClick={createRoom} disabled={busy}>
-        {busy ? "Creating Room…" : "Create a Room"}
-      </button>
-      <p className="muted">Opens the Host Screen here. Friends join with the Room Code.</p>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
+      <div className="doors">
+        <form
+          className="panel door"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ready) return;
+            rememberName(name);
+            router.push(`/play/${code}?name=${encodeURIComponent(name.trim() || "Player")}`);
+          }}
+        >
+          <h2>Join a Room</h2>
+          <CodeInput value={code} onChange={setCode} />
+          <p className="muted small">Type the four letters on the Host Screen, or paste the link.</p>
+          <Button type="submit" look={ready ? "main" : "soft"} icon={ArrowRightIcon} disabled={!ready} block>
+            Join Room
+          </Button>
+        </form>
 
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (code.length === 4) joinRoom();
-        }}
-      >
-        <input
-          aria-label="Room Code"
-          value={code}
-          maxLength={4}
-          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
-          placeholder="CODE"
-          autoCapitalize="characters"
-          autoComplete="off"
-        />
-        <button disabled={code.length !== 4}>Join Room</button>
-      </form>
+        <section className="panel door">
+          <h2>Start a Room</h2>
+          <p className="muted small">This device becomes the Host Screen, so use the one everyone can see.</p>
+          <ActionButton look={ready ? "soft" : "main"} icon={PlusIcon} onAction={create} busyLabel="Creating Room" block>
+            Create a Room
+          </ActionButton>
+        </section>
+      </div>
+
+      <a className="quiet-link" href="/clips">
+        <FilmIcon className="icon-s" aria-hidden="true" />
+        My Clips
+      </a>
     </main>
   );
 }

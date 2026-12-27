@@ -1,0 +1,26 @@
+/* Every colour in the app lives here. Black and bone; colour belongs to voices. */
+:root {
+  --ink: #000000;
+  --void: #080706;
+  --shade: #11100e;
+  --rule-soft: #26221f;
+  --rule: #3f3a34;
+  --dust: #8f877d;
+  --fog: #b7aea3;
+  --bone: #e4dcd0;
+
+  /* Voices: the original line, your Take, and anything recording. */
+  --lip: #e23b3b;
+  --lamp: #e8b44b;
+  /* Red that stays readable on bone. */
+  --lip-deep: #8f1d1d;
+
+  --screen: #000000;
+  --scrim: rgb(0 0 0 / 0.8);
+  --lift: 0 18px 40px rgb(0 0 0 / 0.8);
+
+  --ease-out: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.6, 0, 0.3, 1);
+  --quick: 140ms;
+  --base: 220ms;
+}

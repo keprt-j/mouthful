@@ -1,15 +1,15 @@
 /**
- * In-memory Room service: seats, reconnect grace, Take uploads, and actions.
- * The HTTP/WebSocket server is a thin wrapper around this.
+ * Live Room module: session, seats, reconnect grace, Take files, and Round dispatch.
+ * The HTTP/WebSocket adapter translates requests; it does not own Room session rules.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, randomInt } from "node:crypto";
-import { apply, createRoom, currentLine } from "../game/room";
+import { CHEER_MS, apply, createRoom, currentLine, roomClipMedia } from "../game/room";
 import type { Action, Room } from "../game/types";
 
 export const GRACE_MS = 20_000;
-export const CHEER_MS = 5_000;
+export { CHEER_MS };
 export const MAX_TAKE_BYTES = 20 * 1024 * 1024;
 export const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
 export const UNCLAIMED_MS = 15 * 60 * 1000;
@@ -18,13 +18,13 @@ export const MAX_ROOMS = 400;
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
-export interface Seat {
+interface Seat {
   playerId: string;
   playerKey: string;
   connected: boolean;
 }
 
-export interface LiveRoom {
+interface LiveRoom {
   room: Room;
   hostKey: string;
   hostClaimed: boolean;
@@ -39,15 +39,61 @@ export interface LiveRoom {
   idleTimer?: ReturnType<typeof setTimeout>;
 }
 
+export interface RoomSnapshot {
+  code: string;
+  room: Room;
+  hostKey: string;
+  hostClaimed: boolean;
+}
+
+export type SeatResult =
+  | { ok: true; playerId: string; playerKey: string; reconnected: boolean }
+  | { ok: false; error: string };
+
+export type ScreenResult = { ok: true } | { ok: false; error: string };
+
+export type TakeUpload = { url: string } | { error: string };
+export type ClipMediaUpload = { url: string } | { error: string };
+
 export interface RoomService {
-  rooms: Map<string, LiveRoom>;
-  graceMs: number;
   takesDir: string;
   mediaDir: string;
   create(): { code: string; hostKey: string };
-  get(code: string): LiveRoom | undefined;
-  dispatch(live: LiveRoom, actorId: string, action: Action): string | null;
-  close(live: LiveRoom): void;
+  snapshot(code: string): RoomSnapshot | undefined;
+  codes(): string[];
+  claimHost(code: string, hostKey: string, name: string, playerKey?: string): SeatResult;
+  reconnect(code: string, playerKey: string): SeatResult | null;
+  join(code: string, name: string, playerKey?: string): SeatResult;
+  denyTakeUpload(code: string, playerId: string, playerKey: string, lineId: string): string | null;
+  denyClipUpload(code: string, playerId: string, playerKey: string, clipId: string): string | null;
+  attachScreen(code: string, hostKey: string): ScreenResult;
+  drop(
+    code: string,
+    gone: { playerId: string; isScreen: boolean },
+    remaining: { playerId: string; isScreen: boolean }[],
+  ): void;
+  dispatch(code: string, actorId: string, action: Action): string | null;
+  uploadTake(
+    code: string,
+    playerId: string,
+    playerKey: string,
+    lineId: string,
+    bytes: Buffer,
+    contentType: string,
+  ): Promise<TakeUpload>;
+  takeFile(code: string, name: string): string;
+  uploadClipMedia(
+    code: string,
+    playerId: string,
+    playerKey: string,
+    clipId: string,
+    part: "video" | "stem",
+    bytes: Buffer,
+    contentType: string,
+  ): Promise<ClipMediaUpload>;
+  clipFile(code: string, clipId: string, name: string): string;
+  canRead(code: string, key: string): boolean;
+  canUploadMedia(code: string, hostKey: string): boolean;
 }
 
 function newCode(rooms: Map<string, LiveRoom>): string {
@@ -58,25 +104,128 @@ function newCode(rooms: Map<string, LiveRoom>): string {
   }
 }
 
-export function newId(): string {
+function newId(): string {
   return randomBytes(9).toString("base64url");
+}
+
+function takeExt(contentType: string): string {
+  if (contentType.includes("mp4")) return ".mp4";
+  if (contentType.includes("ogg")) return ".ogg";
+  if (contentType.includes("wav")) return ".wav";
+  return ".webm";
 }
 
 export function createRoomService(opts: {
   takesDir: string;
   mediaDir: string;
   graceMs?: number;
-  onChange?: (live: LiveRoom) => void;
-  onClose?: (live: LiveRoom) => void;
+  onChange?: (code: string) => void;
+  onClose?: (code: string, room: Room) => void;
 }): RoomService {
   const rooms = new Map<string, LiveRoom>();
   const graceMs = opts.graceMs ?? GRACE_MS;
   fs.mkdirSync(opts.takesDir, { recursive: true });
   fs.mkdirSync(opts.mediaDir, { recursive: true });
 
+  function liveOf(code: string): LiveRoom | undefined {
+    return rooms.get(code);
+  }
+
+  function snapshotOf(live: LiveRoom): RoomSnapshot {
+    return {
+      code: live.room.code,
+      room: live.room,
+      hostKey: live.hostKey,
+      hostClaimed: live.hostClaimed,
+    };
+  }
+
+  function armIdle(live: LiveRoom) {
+    clearTimeout(live.idleTimer);
+    live.idleTimer = setTimeout(() => {
+      if (!rooms.has(live.room.code)) return;
+      if (Date.now() - live.lastActiveAt >= IDLE_MS) close(live);
+      else armIdle(live);
+    }, IDLE_MS);
+  }
+
+  function close(live: LiveRoom) {
+    clearTimeout(live.cheerTimer);
+    clearTimeout(live.screenTimer);
+    clearTimeout(live.unclaimedTimer);
+    clearTimeout(live.idleTimer);
+    for (const t of live.leaveTimers.values()) clearTimeout(t);
+    live.leaveTimers.clear();
+    rooms.delete(live.room.code);
+    void fs.promises.rm(path.join(opts.takesDir, live.room.code), { recursive: true, force: true });
+    void fs.promises.rm(path.join(opts.mediaDir, live.room.code), { recursive: true, force: true });
+    opts.onClose?.(live.room.code, live.room);
+  }
+
+  function dispatchLive(live: LiveRoom, actorId: string, action: Action): string | null {
+    if (action.type === "submitTake") {
+      const prefix = `/media/takes/${live.room.code}/`;
+      const name = action.url.startsWith(prefix) ? action.url.slice(prefix.length) : "";
+      if (!/^[A-Za-z0-9._-]+$/.test(name) || !name.startsWith(`${actorId}-`)) return "That Take was not uploaded.";
+      if (!fs.existsSync(path.join(opts.takesDir, live.room.code, name))) return "That Take was not uploaded.";
+      const bad = validateTake(live, actorId, action);
+      if (bad) return bad;
+    }
+    if (action.type === "submitClip") {
+      const stored = roomClipMedia(action.clip.videoUrl);
+      if (stored) {
+        if (stored.code !== live.room.code || stored.clipId !== action.clip.id) return "That Clip file is not in this Room.";
+        if (!fs.existsSync(path.join(opts.mediaDir, live.room.code, stored.clipId, stored.name))) {
+          return "Upload the Clip file first.";
+        }
+      }
+      if (action.clip.backing?.kind === "stem") {
+        const stem = roomClipMedia(action.clip.backing.url);
+        if (stem && !fs.existsSync(path.join(opts.mediaDir, live.room.code, stem.clipId, stem.name))) {
+          return "Upload the Clip file first.";
+        }
+      }
+    }
+    const before = live.room.phase;
+    const result = apply(live.room, actorId, action);
+    if (!result.ok) return result.error;
+    live.room = result.room;
+    live.lastActiveAt = Date.now();
+    if (live.room.phase === "closed") {
+      close(live);
+      return null;
+    }
+    if (live.room.phase === "cheer" && before !== "cheer") {
+      clearTimeout(live.cheerTimer);
+      live.cheerTimer = setTimeout(() => {
+        const host = live.room.players.find((p) => p.isHost);
+        if (host && live.room.phase === "cheer") dispatchLive(live, host.id, { type: "endCheer" });
+      }, CHEER_MS);
+    }
+    if (live.room.phase !== "cheer") clearTimeout(live.cheerTimer);
+    armIdle(live);
+    opts.onChange?.(live.room.code);
+    return null;
+  }
+
+  function markConnected(live: LiveRoom, playerId: string) {
+    const seat = live.seats.get(playerId);
+    if (seat) seat.connected = true;
+    const timer = live.leaveTimers.get(playerId);
+    if (timer) {
+      clearTimeout(timer);
+      live.leaveTimers.delete(playerId);
+    }
+  }
+
+  function reconnect(live: LiveRoom, playerKey: string): Seat | undefined {
+    for (const seat of live.seats.values()) {
+      if (seat.playerKey === playerKey) return seat;
+    }
+    return undefined;
+  }
+
   const service: RoomService = {
-    rooms,
-    graceMs,
     takesDir: opts.takesDir,
     mediaDir: opts.mediaDir,
     create() {
@@ -85,7 +234,7 @@ export function createRoomService(opts: {
       const hostKey = newId();
       const room = createRoom(code, { id: "", name: "" });
       room.players = [];
-      rooms.set(code, {
+      const live: LiveRoom = {
         room,
         hostKey,
         hostClaimed: false,
@@ -94,53 +243,161 @@ export function createRoomService(opts: {
         leaveTimers: new Map(),
         createdAt: Date.now(),
         lastActiveAt: Date.now(),
-      });
-      const live = rooms.get(code)!;
+      };
+      rooms.set(code, live);
       live.unclaimedTimer = setTimeout(() => {
-        if (rooms.has(code) && !live.hostClaimed) service.close(live);
+        if (rooms.has(code) && !live.hostClaimed) close(live);
       }, UNCLAIMED_MS);
       return { code, hostKey };
     },
-    get(code) {
-      return rooms.get(code);
+    snapshot(code) {
+      const live = liveOf(code);
+      return live ? snapshotOf(live) : undefined;
     },
-    dispatch(live, actorId, action) {
-      if (action.type === "submitTake") {
-        const bad = validateTake(live, actorId, action);
-        if (bad) return bad;
+    codes() {
+      return [...rooms.keys()];
+    },
+    claimHost(code, hostKey, name, playerKey) {
+      const live = liveOf(code);
+      if (!live) return { ok: false, error: "No Room with that code." };
+      if (hostKey !== live.hostKey) return { ok: false, error: "This Room's Host key is wrong." };
+      if (live.hostClaimed) {
+        const host = live.room.players.find((p) => p.isHost);
+        const seat = host ? live.seats.get(host.id) : undefined;
+        if (seat && !seat.connected) {
+          markConnected(live, seat.playerId);
+          return { ok: true, playerId: seat.playerId, playerKey: seat.playerKey, reconnected: true };
+        }
+        return { ok: false, error: "This Room's Host has already joined." };
       }
-      const before = live.room.phase;
-      const result = apply(live.room, actorId, action);
-      if (!result.ok) return result.error;
-      live.room = result.room;
+      const playerId = newId();
+      const key = playerKey || newId();
+      live.hostClaimed = true;
+      live.room = createRoom(live.room.code, { id: playerId, name });
+      live.seats.set(playerId, { playerId, playerKey: key, connected: true });
       live.lastActiveAt = Date.now();
-      if (live.room.phase === "closed") {
-        service.close(live);
-        return null;
-      }
-      if (live.room.phase === "cheer" && before !== "cheer") {
-        clearTimeout(live.cheerTimer);
-        live.cheerTimer = setTimeout(() => {
-          const host = live.room.players.find((p) => p.isHost);
-          if (host && live.room.phase === "cheer") service.dispatch(live, host.id, { type: "endCheer" });
-        }, CHEER_MS);
-      }
-      if (live.room.phase !== "cheer") clearTimeout(live.cheerTimer);
-      armIdle(service, live);
-      opts.onChange?.(live);
-      return null;
-    },
-    close(live) {
-      clearTimeout(live.cheerTimer);
-      clearTimeout(live.screenTimer);
       clearTimeout(live.unclaimedTimer);
-      clearTimeout(live.idleTimer);
-      for (const t of live.leaveTimers.values()) clearTimeout(t);
-      live.leaveTimers.clear();
-      rooms.delete(live.room.code);
-      void fs.promises.rm(path.join(opts.takesDir, live.room.code), { recursive: true, force: true });
-      void fs.promises.rm(path.join(opts.mediaDir, live.room.code), { recursive: true, force: true });
-      opts.onClose?.(live);
+      armIdle(live);
+      opts.onChange?.(code);
+      return { ok: true, playerId, playerKey: key, reconnected: false };
+    },
+    reconnect(code, playerKey) {
+      const live = liveOf(code);
+      if (!live || !playerKey) return null;
+      const seat = reconnect(live, playerKey);
+      if (!seat) return null;
+      markConnected(live, seat.playerId);
+      return { ok: true, playerId: seat.playerId, playerKey: seat.playerKey, reconnected: true };
+    },
+    join(code, name, playerKey) {
+      const live = liveOf(code);
+      if (!live) return { ok: false, error: "No Room with that code." };
+      if (playerKey && reconnect(live, playerKey)) return { ok: false, error: "That seat is already taken." };
+      if (!live.hostClaimed) return { ok: false, error: "The Host hasn't joined yet." };
+      const playerId = newId();
+      const error = dispatchLive(live, playerId, { type: "join", playerId, name });
+      if (error) return { ok: false, error };
+      const key = playerKey || newId();
+      live.seats.set(playerId, { playerId, playerKey: key, connected: true });
+      return { ok: true, playerId, playerKey: key, reconnected: false };
+    },
+    attachScreen(code, hostKey) {
+      const live = liveOf(code);
+      if (!live) return { ok: false, error: "No Room with that code." };
+      if (hostKey !== live.hostKey) return { ok: false, error: "This Room's Host key is wrong." };
+      live.screenConnected = true;
+      clearTimeout(live.screenTimer);
+      return { ok: true };
+    },
+    drop(code, gone, remaining) {
+      const live = liveOf(code);
+      if (!live) return;
+      if (gone.isScreen) {
+        if (remaining.some((c) => c.isScreen)) return;
+        live.screenConnected = false;
+        clearTimeout(live.screenTimer);
+        live.screenTimer = setTimeout(() => {
+          if (!rooms.has(code) || live.screenConnected) return;
+          live.room = { ...live.room, phase: "closed", closed: { reason: "screenClosed" } };
+          close(live);
+        }, graceMs);
+        return;
+      }
+      if (remaining.some((c) => !c.isScreen && c.playerId === gone.playerId)) return;
+      const seat = live.seats.get(gone.playerId);
+      if (seat) seat.connected = false;
+      clearTimeout(live.leaveTimers.get(gone.playerId));
+      live.leaveTimers.set(
+        gone.playerId,
+        setTimeout(() => {
+          live.leaveTimers.delete(gone.playerId);
+          if (!rooms.has(code)) return;
+          const current = live.seats.get(gone.playerId);
+          if (current?.connected) return;
+          dispatchLive(live, gone.playerId, { type: "leave", playerId: gone.playerId });
+        }, graceMs),
+      );
+    },
+    dispatch(code, actorId, action) {
+      const live = liveOf(code);
+      if (!live) return "No Room with that code.";
+      return dispatchLive(live, actorId, action);
+    },
+    denyTakeUpload(code, playerId, playerKey, lineId) {
+      const live = liveOf(code);
+      if (!live) return "No Room with that code.";
+      return canUploadTake(live, playerId, playerKey, lineId);
+    },
+    denyClipUpload(code, playerId, playerKey, clipId) {
+      const live = liveOf(code);
+      if (!live) return "No Room with that code.";
+      return canUploadClip(live, playerId, playerKey, clipId);
+    },
+    async uploadTake(code, playerId, playerKey, lineId, bytes, contentType) {
+      const live = liveOf(code);
+      if (!live) return { error: "No Room with that code." };
+      const denied = canUploadTake(live, playerId, playerKey, lineId);
+      if (denied) return { error: denied };
+      if (!bytes.length) return { error: "Upload was empty." };
+      if (bytes.length > MAX_TAKE_BYTES) return { error: "Upload too large." };
+      const dir = path.join(opts.takesDir, code);
+      await fs.promises.mkdir(dir, { recursive: true });
+      const name = `${playerId}-${lineId}-${Date.now()}${takeExt(contentType)}`;
+      await fs.promises.writeFile(path.join(dir, name), bytes);
+      return { url: `/media/takes/${code}/${name}` };
+    },
+    takeFile(code, name) {
+      return path.join(opts.takesDir, code, name);
+    },
+    async uploadClipMedia(code, playerId, playerKey, clipId, part, bytes, contentType) {
+      const live = liveOf(code);
+      if (!live) return { error: "No Room with that code." };
+      const denied = canUploadClip(live, playerId, playerKey, clipId);
+      if (denied) return { error: denied };
+      if (!bytes.length) return { error: "Upload was empty." };
+      if (bytes.length > MAX_MEDIA_BYTES) return { error: "Upload too large." };
+      const ext = clipExt(part, contentType);
+      const dir = path.join(opts.mediaDir, code, clipId);
+      await fs.promises.mkdir(dir, { recursive: true });
+      const name = `${part}${ext}`;
+      await fs.promises.writeFile(path.join(dir, name), bytes);
+      return { url: `/media/rooms/${code}/${clipId}/${name}` };
+    },
+    clipFile(code, clipId, name) {
+      return path.join(opts.mediaDir, code, clipId, name);
+    },
+    canRead(code, key) {
+      const live = liveOf(code);
+      if (!live || !key) return false;
+      if (key === live.hostKey) return true;
+      for (const seat of live.seats.values()) {
+        if (seat.playerKey === key) return true;
+      }
+      return false;
+    },
+    canUploadMedia(code, hostKey) {
+      const live = liveOf(code);
+      return Boolean(live && hostKey && hostKey === live.hostKey);
     },
   };
 
@@ -157,123 +414,32 @@ function validateTake(live: LiveRoom, actorId: string, action: Extract<Action, {
   return null;
 }
 
-export function armIdle(service: RoomService, live: LiveRoom) {
-  clearTimeout(live.idleTimer);
-  live.idleTimer = setTimeout(() => {
-    if (!service.rooms.has(live.room.code)) return;
-    if (Date.now() - live.lastActiveAt >= IDLE_MS) service.close(live);
-    else armIdle(service, live);
-  }, IDLE_MS);
+function clipExt(part: "video" | "stem", contentType: string): string {
+  if (contentType.includes("mp4") && part === "stem") return ".m4a";
+  if (contentType.includes("mp4")) return ".mp4";
+  if (contentType.includes("quicktime") || contentType.includes("mov")) return ".mov";
+  if (contentType.includes("ogg")) return ".ogg";
+  if (contentType.includes("wav")) return ".wav";
+  if (contentType.includes("mpeg") || contentType.includes("mp3")) return ".mp3";
+  if (contentType.includes("aac")) return ".aac";
+  return ".webm";
 }
 
-export function claimHost(live: LiveRoom, name: string, playerKey = newId()): { playerId: string; playerKey: string } | { error: string } {
-  if (live.hostClaimed) return { error: "This Room's Host has already joined." };
-  const playerId = newId();
-  live.hostClaimed = true;
-  live.room = createRoom(live.room.code, { id: playerId, name });
-  live.seats.set(playerId, { playerId, playerKey, connected: true });
-  live.lastActiveAt = Date.now();
-  clearTimeout(live.unclaimedTimer);
-  return { playerId, playerKey };
-}
-
-export function joinPlayer(
-  service: RoomService,
-  live: LiveRoom,
-  name: string,
-  playerKey = newId(),
-): { playerId: string; playerKey: string } | { error: string } {
-  if (!live.hostClaimed) return { error: "The Host hasn't joined yet." };
-  if (reconnectSeat(live, playerKey)) return { error: "That seat is already taken." };
-  const playerId = newId();
-  const error = service.dispatch(live, playerId, { type: "join", playerId, name });
-  if (error) return { error };
-  live.seats.set(playerId, { playerId, playerKey, connected: true });
-  return { playerId, playerKey };
-}
-
-export function reconnectSeat(live: LiveRoom, playerKey: string): Seat | null {
-  for (const seat of live.seats.values()) {
-    if (seat.playerKey === playerKey) return seat;
-  }
+function canUploadClip(live: LiveRoom, playerId: string, playerKey: string, clipId: string): string | null {
+  const seat = live.seats.get(playerId);
+  if (!seat || seat.playerKey !== playerKey) return "Not your seat.";
+  if (live.room.phase !== "lobby") return "Clips can only be submitted before a Round.";
+  if (!/^[A-Za-z0-9._-]+$/.test(clipId) || clipId.includes("..")) return "That Clip id is invalid.";
   return null;
 }
 
-export function markSeatConnected(live: LiveRoom, playerId: string) {
-  const seat = live.seats.get(playerId);
-  if (seat) seat.connected = true;
-  const timer = live.leaveTimers.get(playerId);
-  if (timer) {
-    clearTimeout(timer);
-    live.leaveTimers.delete(playerId);
-  }
-}
-
-export function scheduleLeave(service: RoomService, live: LiveRoom, playerId: string) {
-  const seat = live.seats.get(playerId);
-  if (seat) seat.connected = false;
-  clearTimeout(live.leaveTimers.get(playerId));
-  live.leaveTimers.set(
-    playerId,
-    setTimeout(() => {
-      live.leaveTimers.delete(playerId);
-      if (!service.rooms.has(live.room.code)) return;
-      const current = live.seats.get(playerId);
-      if (current?.connected) return;
-      service.dispatch(live, playerId, { type: "leave", playerId });
-    }, service.graceMs),
-  );
-}
-
-export function scheduleScreenClose(service: RoomService, live: LiveRoom) {
-  live.screenConnected = false;
-  clearTimeout(live.screenTimer);
-  live.screenTimer = setTimeout(() => {
-    if (!service.rooms.has(live.room.code) || live.screenConnected) return;
-    live.room = { ...live.room, phase: "closed", closed: { reason: "screenClosed" } };
-    service.close(live);
-  }, service.graceMs);
-}
-
-export function canUploadTake(live: LiveRoom, playerId: string, playerKey: string, lineId: string): string | null {
+function canUploadTake(live: LiveRoom, playerId: string, playerKey: string, lineId: string): string | null {
   const seat = live.seats.get(playerId);
   if (!seat || seat.playerKey !== playerKey) return "Not your seat.";
   if (live.room.phase !== "record") return "Takes can only be uploaded while recording.";
   const line = currentLine(live.room, playerId);
   if (!line || line.id !== lineId) return "You can only upload your Current Line.";
   return null;
-}
-
-export function takeFile(service: RoomService, code: string, name: string): string {
-  return path.join(service.takesDir, code, name);
-}
-
-export function canReadMedia(live: LiveRoom, key: string): boolean {
-  if (!key) return false;
-  if (key === live.hostKey) return true;
-  for (const seat of live.seats.values()) {
-    if (seat.playerKey === key) return true;
-  }
-  return false;
-}
-
-export function onSocketGone(
-  service: RoomService,
-  live: LiveRoom,
-  gone: { playerId: string; isScreen: boolean },
-  remaining: { playerId: string; isScreen: boolean }[],
-) {
-  if (gone.isScreen) {
-    if (!remaining.some((c) => c.isScreen)) scheduleScreenClose(service, live);
-    return;
-  }
-  if (!remaining.some((c) => !c.isScreen && c.playerId === gone.playerId)) {
-    scheduleLeave(service, live, gone.playerId);
-  }
-}
-
-export function touchRoom(live: LiveRoom) {
-  live.lastActiveAt = Date.now();
 }
 
 export function sweepOrphanMedia(takesDir: string, mediaDir: string, liveCodes: Set<string>) {

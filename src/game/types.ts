@@ -33,6 +33,10 @@ export interface Clip {
   roles: Role[];
   lines: Line[];
   roomOnly?: boolean;
+  /** Player whose device holds a Room-only Clip or My Clip video. */
+  sourcePlayerId?: string;
+  /** For a YouTube Clip, milliseconds into the YouTube video where this Clip starts. */
+  sourceStartMs?: number;
   credits?: string;
   license?: string;
   ageRating?: "all" | "16+";
@@ -63,6 +67,7 @@ export interface Room {
   players: Player[];
   recordingMode: RecordingMode;
   clip: Clip | null;
+  submittedClips: { playerId: string; clip: Clip }[];
   suggestions: { playerId: string; clipId: string }[];
   /** roleId -> playerId, or null when the Role keeps its original audio */
   assignments: Record<string, string | null>;
@@ -85,6 +90,8 @@ export type Action =
   | { type: "join"; playerId: string; name: string }
   | { type: "leave"; playerId: string }
   | { type: "pickClip"; clip: Clip }
+  | { type: "submitClip"; clip: Clip }
+  | { type: "beginClip"; clipId: string }
   | { type: "suggestClip"; clipId: string }
   | { type: "setRecordingMode"; mode: RecordingMode }
   | { type: "assignRole"; roleId: string; playerId: string | null }

@@ -54,10 +54,43 @@ describe("Room", () => {
 });
 
 describe("Picking a Clip and assigning Roles", () => {
-  test("only the Host can pick a Clip", () => {
+  test("only the Host can begin a Starter Set Clip", () => {
     let room = createRoom("WXYZ", { id: "h", name: "Host" });
     room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
     expect(expectError(room, "p", { type: "pickClip", clip: testClip })).toMatch(/Host/);
+  });
+
+  test("a Player can submit a Room-only Clip, and the Host can begin it", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    const submitted = {
+      ...testClip,
+      id: "mine-1",
+      videoUrl: "peer:mine-1",
+      roomOnly: true,
+      sourcePlayerId: "p",
+    };
+    room = run(room, "p", { type: "submitClip", clip: submitted });
+    expect(room.submittedClips).toHaveLength(1);
+    expect(room.phase).toBe("lobby");
+    room = run(room, "h", { type: "beginClip", clipId: "mine-1" });
+    expect(room.phase).toBe("assign");
+    expect(room.clip?.id).toBe("mine-1");
+    expect(room.clip?.sourcePlayerId).toBe("p");
+  });
+
+  test("a Player cannot begin a submitted Clip", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    const submitted = {
+      ...testClip,
+      id: "mine-1",
+      videoUrl: "peer:mine-1",
+      roomOnly: true,
+      sourcePlayerId: "p",
+    };
+    room = run(room, "p", { type: "submitClip", clip: submitted });
+    expect(expectError(room, "p", { type: "beginClip", clipId: "mine-1" })).toMatch(/Host/);
   });
 
   test("picking a Clip auto-assigns Roles evenly and moves to assign", () => {
@@ -71,10 +104,9 @@ describe("Picking a Clip and assigning Roles", () => {
     expect(room.assignments.b).toBeNull();
   });
 
-  test("a Player cannot change Role assignments", () => {
-    expect(
-      expectError(assignedRoom(), "p", { type: "assignRole", roleId: "b", playerId: "h" }),
-    ).toMatch(/Host/);
+  test("a Player can change Role assignments", () => {
+    const room = run(assignedRoom(), "p", { type: "assignRole", roleId: "b", playerId: "h" });
+    expect(room.assignments.b).toBe("h");
   });
 
   test("a Clip with no lines is rejected", () => {
@@ -89,10 +121,89 @@ describe("Picking a Clip and assigning Roles", () => {
     expect(expectError(room, "h", { type: "pickClip", clip: remote })).toMatch(/missing/);
   });
 
-  test("a Room-only Clip from another Room is rejected", () => {
+  test("a Player can submit a YouTube Clip from a YouTube id", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    const submitted = {
+      ...testClip,
+      id: "mine-yt",
+      videoUrl: "youtube:dQw4w9WgXcQ",
+      sourceStartMs: 1000,
+      roomOnly: true,
+    };
+    room = run(room, "p", { type: "submitClip", clip: submitted });
+    expect(room.submittedClips[0]?.clip.videoUrl).toBe("youtube:dQw4w9WgXcQ");
+    expect(room.submittedClips[0]?.clip.sourcePlayerId).toBe("p");
+    room = run(room, "h", { type: "beginClip", clipId: "mine-yt" });
+    expect(room.phase).toBe("assign");
+    expect(room.clip?.videoUrl).toBe("youtube:dQw4w9WgXcQ");
+  });
+
+  test("a watch URL is not a valid Clip video URL", () => {
     const room = createRoom("WXYZ", { id: "h", name: "Host" });
-    const other = { ...testClip, id: "room-1", videoUrl: "/media/rooms/ABCD/video.mp4", roomOnly: true };
-    expect(expectError(room, "h", { type: "pickClip", clip: other })).toMatch(/missing/);
+    const watch = { ...testClip, videoUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" };
+    expect(expectError(room, "h", { type: "pickClip", clip: watch })).toMatch(/missing/);
+  });
+
+  test("a Room-uploaded Clip cannot be picked as a Starter Set Clip", () => {
+    const room = createRoom("WXYZ", { id: "h", name: "Host" });
+    const uploaded = { ...testClip, id: "mine-1", videoUrl: "/media/rooms/WXYZ/mine-1/video.webm", roomOnly: true };
+    expect(expectError(room, "h", { type: "pickClip", clip: uploaded })).toMatch(/Submit a Room-only Clip first/);
+  });
+
+  test("a Player can submit a Clip stored on this Room", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    const submitted = {
+      ...testClip,
+      id: "mine-1",
+      videoUrl: "/media/rooms/WXYZ/mine-1/video.webm",
+      roomOnly: true,
+    };
+    room = run(room, "p", { type: "submitClip", clip: submitted });
+    expect(room.submittedClips[0]?.clip.videoUrl).toBe("/media/rooms/WXYZ/mine-1/video.webm");
+    expect(room.submittedClips[0]?.clip.sourcePlayerId).toBe("p");
+    room = run(room, "h", { type: "beginClip", clipId: "mine-1" });
+    expect(room.phase).toBe("assign");
+    expect(room.clip?.videoUrl).toBe("/media/rooms/WXYZ/mine-1/video.webm");
+  });
+
+  test("a Clip stored on another Room is rejected", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    const other = { ...testClip, id: "mine-1", videoUrl: "/media/rooms/ABCD/mine-1/video.webm", roomOnly: true };
+    expect(expectError(room, "p", { type: "submitClip", clip: other })).toMatch(/missing/);
+  });
+
+  test("submitClip keeps the submitting Player as the source", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    const submitted = {
+      ...testClip,
+      id: "mine-1",
+      videoUrl: "peer:mine-1",
+      roomOnly: true,
+      sourcePlayerId: "h",
+    };
+    room = run(room, "p", { type: "submitClip", clip: submitted });
+    expect(room.submittedClips[0]?.clip.sourcePlayerId).toBe("p");
+  });
+
+  test("cancel keeps submitted Clips so the Host can begin one again", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    room = run(room, "p", {
+      type: "submitClip",
+      clip: { ...testClip, id: "mine-1", videoUrl: "peer:mine-1", roomOnly: true, sourcePlayerId: "p" },
+    });
+    room = run(room, "h", { type: "beginClip", clipId: "mine-1" }, { type: "cancelDub" });
+    expect(room.phase).toBe("lobby");
+    expect(room.submittedClips).toHaveLength(1);
+  });
+
+  test("a Player can change Recording Mode before recording", () => {
+    const room = run(assignedRoom(), "p", { type: "setRecordingMode", mode: "inTurns" });
+    expect(room.recordingMode).toBe("inTurns");
   });
 
   test("Recording Mode cannot change once recording starts", () => {
@@ -126,6 +237,18 @@ describe("Together mode recording", () => {
     const room = recordingRoom();
     expect(linesFor(room, "h").map((l) => l.id)).toEqual(["l1", "l3"]);
     expect(currentLine(room, "p")?.id).toBe("l2");
+  });
+
+  test("Players voice their own Roles at the same time, not in turns", () => {
+    const room = recordingRoom();
+    expect(currentLine(room, "h")?.id).toBe("l1");
+    expect(currentLine(room, "p")?.id).toBe("l2");
+    const after = run(room, "p", take("l2"), { type: "nextLine" }, take("l4"));
+    expect(currentLine(after, "h")?.id).toBe("l1");
+    expect(after.takes.p.l4).toBeDefined();
+    expect(after.done.p).toBe(false);
+    expect(after.phase).toBe("record");
+    expect(after.done.h).toBe(false);
   });
 
   test("a Player can only submit a Take for their Current Line", () => {
@@ -263,6 +386,8 @@ describe("Watching, Cheering, and the next Round", () => {
     expect(room.lastDubClipId).toBe("clip-test");
     expect(room.clip).toBeNull();
     expect(room.lastDub?.takes).toHaveLength(4);
+    expect(room.lastDub?.clip.durationMs).toBe(testClip.durationMs);
+    expect(room.lastDub?.takes.map((t) => t.lineId).sort()).toEqual(["l1", "l2", "l3", "l4"]);
   });
 
   test("the Host can cancel a Dub and return to the lobby", () => {
@@ -270,8 +395,9 @@ describe("Watching, Cheering, and the next Round", () => {
     expect(room.phase).toBe("lobby");
   });
 
-  test("a Player cannot cancel a Dub", () => {
-    expect(expectError(watchedRoom(), "p", { type: "cancelDub" })).toMatch(/Host/);
+  test("a Player can cancel a Dub and return to the lobby", () => {
+    const room = run(watchedRoom(), "p", { type: "cancelDub" });
+    expect(room.phase).toBe("lobby");
   });
 
   test("a Take URL outside the Room media folder is rejected", () => {

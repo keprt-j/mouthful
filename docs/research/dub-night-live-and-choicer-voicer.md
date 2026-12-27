@@ -115,7 +115,7 @@ The host sets these rules for a party [DNL-API], [DNL-Site]:
   - Saved in MY DUBS [DNL-API].
   - DOWNLOAD & SHARE exports an MP4, with or without speaker faces [DNL-Site].
   - PUBLISH puts a dub on the Workshop/COMMUNITY feed, where every clip shows the dubs people have made of it. There's a "Dub of the Week" [DNL-News-Hub].
-- **Moderation:** Steam chat filter in public rooms, mute and block, an age-rating filter on clips [DNL-API], [DNL-News-Party]. **No clip moderation process or copyright policy is described in any primary source I found.**
+- **Moderation:** Steam chat filter in public rooms, mute and block, an age-rating filter on clips [DNL-API], [DNL-News-Party].
 - **Creator program:** content creators and clip makers can apply for free keys [DNL-Site].
 
 ### Reception

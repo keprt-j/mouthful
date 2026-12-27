@@ -1,4 +1,4 @@
-# Mute Point (working title)
+# Mouthful
 
 A free, browser-based party game where friends voice the characters in a muted video scene, then watch the result together. A fan project inspired by The Choicer Voicer's Dub Mode, released under its own name.
 
@@ -17,7 +17,7 @@ The shared screen everyone watches (a TV, laptop, or stream), which runs the Roo
 _Avoid_: Host, main screen, TV
 
 **Host**:
-The Player who created the Room. The Host plays like everyone else and uses their own device for Room controls: picking Clips, swapping Roles, starting, and cancelling a Dub.
+The Player who created the Room. The Host opens the Room and begins the Clip. Otherwise the Host plays like any other Player.
 _Avoid_: VIP, admin, owner
 
 **Player**:
@@ -25,17 +25,17 @@ A person in a Room who joins from their own device, a phone or a computer, and v
 _Avoid_: User, contestant, guest
 
 **Round**:
-One pass through a Clip: pick, assign Roles, record, watch the Dub, then give Cheers.
-_Avoid_: Turn, game
+One pass through a Clip: submit, begin, assign Roles, record, watch the Dub, then give Cheers.
+_Avoid_: Game
 
 ## Dubbing
 
 **Clip**:
 A short video scene with its characters' lines marked, ready to be dubbed.
-_Avoid_: Scene, video, pack
+_Avoid_: Scene, video
 
 **Role**:
-One character in a Clip. The Host assigns each Role to a Player, or leaves it unassigned so its original audio plays in the Dub. One Player can hold several Roles. Roles start out assigned automatically, and the Host can change them before recording.
+One character in a Clip. Roles start out assigned automatically. Any Player can swap a Role, or leave it unassigned so its original audio plays in the Dub. One Player can hold several Roles.
 _Avoid_: Character slot, part
 
 **Take**:
@@ -43,7 +43,7 @@ A single recording of one line by one Player.
 _Avoid_: Recording, attempt
 
 **Current Line**:
-The one line a Player is recording right now. The original line plays first, then the Player voices it. Hear clip again replays the original. Redo restarts the Player's take without replaying the original. Takes stay hidden until the Dub. Done is available only once every line the Player voices has a Take.
+One voice sample in Dub Mode ("On clip N of M"). The original sample plays once with audio. Then the Player records. Record again is a new take of that sample; the original does not play again. Takes stay hidden until the Dub. The full video plays only at the Dub. Save Dub downloads that finished video, not single lines.
 _Avoid_: Active line, selected line
 
 **Dub**:
@@ -51,8 +51,8 @@ A Clip played back with the Players' Takes in place of the original voices.
 _Avoid_: Redub, result, cut
 
 **Recording Mode**:
-The Room's rule for who records when, chosen by the Host. **Together** (the default): every Player records their own lines at once, at their own pace. **In Turns**: the Room moves through the Clip's lines in story order, and the Player who holds each line's Role records it.
-_Avoid_: Blind mode, story mode
+The Room's rule for who records when. Any Player can change it before recording. **Together** (the default): every Player voices their own Roles at once, at their own pace. **In Turns**: the Room walks the Clip in story order, and the Player who holds that line's Role records it.
+_Avoid_: Telephone, story mode, blind mode
 
 **Cheer**:
 A thumbs-up a Player gives to one other Player's performance (never their own), any time during or just after the Dub. Cheers are the only scoring, and each Player's Cheer count lasts for the Room and resets in a new Room.
@@ -60,18 +60,38 @@ _Avoid_: Vote, like, score, Eeyan
 
 ## Content
 
-**Starter Set**:
-The Clips that ship with the game, all from freely licensed sources.
-_Avoid_: Default pack, built-in clips
+**Script**:
+What a Player adds to a video to make it a Clip: the trim, the Roles, and who says what and when.
+_Avoid_: Preset, template, project
 
-**Room-only Clip**:
-A Clip the Host loads from their own video file for one Room. The Room copy is deleted when the Room ends.
-_Avoid_: Custom clip, upload
+**YouTube Clip**:
+A Clip whose video stays on YouTube and plays in YouTube's own player. Only its Script is saved, so it stops working if the video is taken down.
+_Avoid_: Link Clip, preset, embed clip
+
+**Video file Clip**:
+A Clip made from a video the Player already has. The edited video and the Script are saved together.
+_Avoid_: Upload, custom clip
 
 **My Clips**:
-Clips saved on this device from the Clip editor. They stay until the Host deletes them, and a copy is loaded into a Room when picked.
-_Avoid_: Pack, library folder
+A Player's own Clips, saved in the browser they made them in and ready to submit in any Room they join from it. They stay until the Player deletes them or clears that browser's data.
+_Avoid_: On this device, library
+
+**Clip file**:
+A Clip downloaded to keep or pass on. For a Video file Clip it is a video that plays anywhere, with the Script inside. For a YouTube Clip it is the Script alone. Opening one in the Clip editor brings the Clip back.
+_Avoid_: Export, backup, Pack
+
+**Room-only Clip**:
+The copy of a Clip a Player submits to a Room, shown there as "In this Room". Any Player can submit one. Several can wait; the Host begins one. The Room's copy is deleted when the Room ends. The Player's own copy in My Clips is not.
+_Avoid_: Submitted Clip, upload
+
+**Starter Set**:
+The Clips that ship with the game.
+_Avoid_: Default pack, built-in clips
+
+**Pack**:
+Later: several Clips shared together, arriving with the Workshop.
+_Avoid_: Catalog, library, Clip file
 
 **Workshop**:
-The public, in-app library where people share Clips.
+Later: where Players find Clips and Packs other Players made, and add them to My Clips. YouTube Clips are listed as Scripts and ready to play. Video file Clips are downloaded from wherever their maker keeps them, because Mouthful does not host the video.
 _Avoid_: Library, marketplace, hub

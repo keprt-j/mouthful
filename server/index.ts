@@ -1,39 +1,22 @@
 /**
- * Mute Point server: Next.js plus a WebSocket Room service on one port.
+ * Mouthful server: Next.js plus a WebSocket Room adapter on one port.
  *
- * Rooms live in memory and Takes on local disk. A dropped socket has a short
+ * Rooms live in memory. Takes and Room-only Clip files live on local disk. A dropped socket has a short
  * grace period so a refresh or a brief network blip can reclaim the same seat.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import fs from "node:fs";
-import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { parse } from "node:url";
 import next from "next";
 import { WebSocketServer, WebSocket } from "ws";
 import { parseAction } from "../src/server/actions";
 import { roomForViewer } from "../src/game/view";
-import {
-  armIdle,
-  canReadMedia,
-  canUploadTake,
-  claimHost,
-  createRoomService,
-  joinPlayer,
-  markSeatConnected,
-  MAX_MEDIA_BYTES,
-  MAX_TAKE_BYTES,
-  onSocketGone,
-  reconnectSeat,
-  sweepOrphanMedia,
-  takeFile,
-  type LiveRoom,
-} from "../src/server/live";
+import { createRoomService, MAX_MEDIA_BYTES, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
 const DATA = path.resolve(".data");
-const MEDIA_NAME = /\.(mp4|webm|mov|m4v|m4a|mp3|wav|ogg|aac)$/i;
 
 interface Client {
   ws: WebSocket;
@@ -41,14 +24,14 @@ interface Client {
   isScreen: boolean;
 }
 
-const clients = new Map<LiveRoom, Set<Client>>();
+const clients = new Map<string, Set<Client>>();
 const hits = new Map<string, number[]>();
 
-function sockets(live: LiveRoom): Set<Client> {
-  let set = clients.get(live);
+function sockets(code: string): Set<Client> {
+  let set = clients.get(code);
   if (!set) {
     set = new Set();
-    clients.set(live, set);
+    clients.set(code, set);
   }
   return set;
 }
@@ -57,27 +40,25 @@ function send(ws: WebSocket, msg: unknown) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-function viewOf(live: LiveRoom) {
-  return roomForViewer(live.room);
-}
-
-function broadcast(live: LiveRoom) {
-  const room = viewOf(live);
-  for (const c of sockets(live)) send(c.ws, { type: "state", room, youId: c.isScreen ? null : c.playerId });
+function broadcast(code: string) {
+  const snap = service.snapshot(code);
+  if (!snap) return;
+  const room = roomForViewer(snap.room);
+  for (const c of sockets(code)) send(c.ws, { type: "state", room, youId: c.isScreen ? null : c.playerId });
 }
 
 const service = createRoomService({
   takesDir: path.join(DATA, "takes"),
   mediaDir: path.join(DATA, "room-media"),
   onChange: broadcast,
-  onClose: (live) => {
-    const room = viewOf(live);
-    for (const c of sockets(live)) send(c.ws, { type: "state", room, youId: c.isScreen ? null : c.playerId });
-    clients.delete(live);
+  onClose: (code, room) => {
+    const view = roomForViewer(room);
+    for (const c of sockets(code)) send(c.ws, { type: "state", room: view, youId: c.isScreen ? null : c.playerId });
+    clients.delete(code);
   },
 });
 
-sweepOrphanMedia(service.takesDir, service.mediaDir, new Set(service.rooms.keys()));
+sweepOrphanMedia(service.takesDir, service.mediaDir, new Set(service.codes()));
 
 function json(res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) {
   res.writeHead(status, { "content-type": "application/json", ...extra });
@@ -107,26 +88,17 @@ function originOk(req: IncomingMessage): boolean {
   }
 }
 
-async function writeUpload(req: IncomingMessage, dest: string, limit: number): Promise<number> {
-  const declared = Number(req.headers["content-length"]);
-  if (Number.isFinite(declared) && declared > limit) throw new Error("Upload too large.");
-  if (declared === 0) throw new Error("Upload was empty.");
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
   let size = 0;
-  req.on("data", (chunk: Buffer) => {
-    size += chunk.length;
-    if (size > limit) req.destroy(new Error("Upload too large."));
-  });
-  try {
-    await pipeline(req, fs.createWriteStream(dest));
-  } catch (err) {
-    await fs.promises.rm(dest, { force: true });
-    throw err;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > limit) throw new Error("Upload too large.");
+    chunks.push(buf);
   }
-  if (size === 0) {
-    await fs.promises.rm(dest, { force: true });
-    throw new Error("Upload was empty.");
-  }
-  return size;
+  if (!size) throw new Error("Upload was empty.");
+  return Buffer.concat(chunks);
 }
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -223,8 +195,8 @@ function mediaKey(req: IncomingMessage, url: URL, code: string): string {
   );
 }
 
-function remainingClients(live: LiveRoom, except: Client): { playerId: string; isScreen: boolean }[] {
-  return [...sockets(live)].filter((c) => c !== except).map((c) => ({ playerId: c.playerId, isScreen: c.isScreen }));
+function remainingClients(code: string, except: Client): { playerId: string; isScreen: boolean }[] {
+  return [...sockets(code)].filter((c) => c !== except).map((c) => ({ playerId: c.playerId, isScreen: c.isScreen }));
 }
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
@@ -246,12 +218,11 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   let m = /^\/api\/rooms\/([A-Z]{4})\/session$/.exec(p);
   if (m && req.method === "POST") {
     const code = m[1];
-    const live = service.get(code);
-    if (!live) return json(res, 404, { error: "No Room with that code." }), true;
+    if (!service.snapshot(code)) return json(res, 404, { error: "No Room with that code." }), true;
     try {
       const body = await readJson(req);
       const key = typeof body.key === "string" ? body.key : "";
-      if (!canReadMedia(live, key)) return json(res, 403, { error: "Not in this Room." }), true;
+      if (!service.canRead(code, key)) return json(res, 403, { error: "Not in this Room." }), true;
       json(res, 200, { ok: true }, { "set-cookie": `mp_${code}=${encodeURIComponent(key)}; Path=/; SameSite=Lax` });
     } catch {
       json(res, 400, { error: "Bad session." });
@@ -264,60 +235,66 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
     const code = m[1];
     const player = url.searchParams.get("player") ?? "";
     const line = url.searchParams.get("line") ?? "";
-    const live = service.get(code);
-    if (!live || !safe(player) || !safe(line)) return json(res, 400, { error: "Bad upload" }), true;
-    const denied = canUploadTake(live, player, header(req, "x-player-key"), line);
+    if (!service.snapshot(code) || !safe(player) || !safe(line)) return json(res, 400, { error: "Bad upload" }), true;
+    const denied = service.denyTakeUpload(code, player, header(req, "x-player-key"), line);
     if (denied) return json(res, 403, { error: denied }), true;
     const type = req.headers["content-type"] ?? "";
     if (type && !type.startsWith("audio/") && type !== "application/octet-stream") {
       return json(res, 400, { error: "Takes must be audio." }), true;
     }
-    const ext = type.includes("mp4") ? ".mp4" : type.includes("ogg") ? ".ogg" : type.includes("wav") ? ".wav" : ".webm";
-    const dir = path.join(service.takesDir, code);
-    await fs.promises.mkdir(dir, { recursive: true });
-    const name = `${player}-${line}-${Date.now()}${ext}`;
     try {
-      await writeUpload(req, path.join(dir, name), MAX_TAKE_BYTES);
+      const bytes = await readBody(req, MAX_TAKE_BYTES);
+      const uploaded = await service.uploadTake(code, player, header(req, "x-player-key"), line, bytes, type);
+      if ("error" in uploaded) return json(res, 400, { error: uploaded.error }), true;
+      json(res, 200, { url: uploaded.url });
     } catch (err) {
       json(res, 400, { error: err instanceof Error ? err.message : "Upload failed." });
-      return true;
     }
-    json(res, 200, { url: `/media/takes/${code}/${name}` });
     return true;
   }
 
-  m = /^\/api\/rooms\/([A-Z]{4})\/media$/.exec(p);
+  m = /^\/api\/rooms\/([A-Z]{4})\/clips$/.exec(p);
   if (m && req.method === "POST") {
     const code = m[1];
-    const name = url.searchParams.get("name") ?? "";
-    const live = service.get(code);
-    if (!live || !safe(name) || !MEDIA_NAME.test(name)) return json(res, 400, { error: "Bad upload" }), true;
-    if (header(req, "x-host-key") !== live.hostKey) return json(res, 403, { error: "Only the Host can upload a Clip." }), true;
-    const dir = path.join(service.mediaDir, code);
-    await fs.promises.mkdir(dir, { recursive: true });
+    const player = url.searchParams.get("player") ?? "";
+    const clipId = url.searchParams.get("clip") ?? "";
+    const part = url.searchParams.get("part") === "stem" ? "stem" : "video";
+    if (!service.snapshot(code) || !safe(player) || !safe(clipId)) return json(res, 400, { error: "Bad upload" }), true;
+    const denied = service.denyClipUpload(code, player, header(req, "x-player-key"), clipId);
+    if (denied) return json(res, 403, { error: denied }), true;
+    const type = req.headers["content-type"] ?? "";
+    if (part === "video" && type && !type.startsWith("video/") && type !== "application/octet-stream") {
+      return json(res, 400, { error: "Clip video must be a video file." }), true;
+    }
+    if (part === "stem" && type && !type.startsWith("audio/") && type !== "application/octet-stream") {
+      return json(res, 400, { error: "Clip music must be audio." }), true;
+    }
     try {
-      await writeUpload(req, path.join(dir, name), MAX_MEDIA_BYTES);
+      const bytes = await readBody(req, MAX_MEDIA_BYTES);
+      const uploaded = await service.uploadClipMedia(code, player, header(req, "x-player-key"), clipId, part, bytes, type);
+      if ("error" in uploaded) return json(res, 400, { error: uploaded.error }), true;
+      json(res, 200, { url: uploaded.url });
     } catch (err) {
       json(res, 400, { error: err instanceof Error ? err.message : "Upload failed." });
-      return true;
     }
-    json(res, 200, { url: `/media/rooms/${code}/${name}` });
     return true;
   }
 
   m = /^\/media\/takes\/([A-Z]{4})\/([^/]+)$/.exec(p);
   if (m && safe(m[2])) {
-    const live = service.get(m[1]);
-    if (!live || !canReadMedia(live, mediaKey(req, url, m[1]))) return json(res, 403, { error: "Not in this Room." }), true;
+    if (!service.snapshot(m[1]) || !service.canRead(m[1], mediaKey(req, url, m[1]))) {
+      return json(res, 403, { error: "Not in this Room." }), true;
+    }
     const mime = m[2].endsWith(".webm") ? "audio/webm" : undefined;
-    return serveFile(req, res, path.join(service.takesDir, m[1], m[2]), mime), true;
+    return serveFile(req, res, service.takeFile(m[1], m[2]), mime), true;
   }
 
-  m = /^\/media\/rooms\/([A-Z]{4})\/([^/]+)$/.exec(p);
-  if (m && safe(m[2])) {
-    const live = service.get(m[1]);
-    if (!live || !canReadMedia(live, mediaKey(req, url, m[1]))) return json(res, 403, { error: "Not in this Room." }), true;
-    return serveFile(req, res, path.join(service.mediaDir, m[1], m[2])), true;
+  m = /^\/media\/rooms\/([A-Z]{4})\/([^/]+)\/([^/]+)$/.exec(p);
+  if (m && safe(m[2]) && safe(m[3])) {
+    if (!service.snapshot(m[1]) || !service.canRead(m[1], mediaKey(req, url, m[1]))) {
+      return json(res, 403, { error: "Not in this Room." }), true;
+    }
+    return serveFile(req, res, service.clipFile(m[1], m[2], m[3])), true;
   }
 
   return false;
@@ -367,7 +344,7 @@ app.prepare().then(() => {
 
   wss.on("connection", (ws: WebSocket) => {
     let client: Client | null = null;
-    let live: LiveRoom | null = null;
+    let code: string | null = null;
     const sock = ws as WebSocket & { alive?: boolean };
     sock.alive = true;
     ws.on("pong", () => {
@@ -383,114 +360,105 @@ app.prepare().then(() => {
       }
 
       if (msg.type === "hostScreen") {
-        const found = service.get(String(msg.code ?? "").toUpperCase());
-        if (!found) return send(ws, { type: "error", error: "No Room with that code." });
-        if (msg.hostKey !== found.hostKey) return send(ws, { type: "error", error: "This Room's Host key is wrong." });
-        if (found.screenConnected) {
-          for (const c of sockets(found)) {
-            if (c.isScreen) c.ws.close();
-          }
+        const roomCode = String(msg.code ?? "").toUpperCase();
+        const hostKey = String(msg.hostKey ?? "");
+        const attached = service.attachScreen(roomCode, hostKey);
+        if (!attached.ok) return send(ws, { type: "error", error: attached.error });
+        for (const c of sockets(roomCode)) {
+          if (c.isScreen) c.ws.close();
         }
-        live = found;
-        live.screenConnected = true;
-        clearTimeout(live.screenTimer);
+        const snap = service.snapshot(roomCode);
+        if (!snap) return send(ws, { type: "error", error: "No Room with that code." });
+        code = roomCode;
         client = { ws, playerId: "", isScreen: true };
-        sockets(live).add(client);
-        send(ws, { type: "state", room: viewOf(live), youId: null });
+        sockets(code).add(client);
+        send(ws, { type: "state", room: roomForViewer(snap.room), youId: null });
         return;
       }
 
       if (msg.type === "join") {
-        const found = service.get(String(msg.code ?? "").toUpperCase());
-        if (!found) return send(ws, { type: "error", error: "No Room with that code." });
-        live = found;
+        const roomCode = String(msg.code ?? "").toUpperCase();
+        if (!service.snapshot(roomCode)) return send(ws, { type: "error", error: "No Room with that code." });
         const name = String(msg.name ?? "Player").slice(0, 20);
         const playerKey = typeof msg.playerKey === "string" ? msg.playerKey : "";
 
         if (playerKey) {
-          const seat = reconnectSeat(found, playerKey);
-          if (seat) {
-            for (const c of sockets(found)) {
-              if (!c.isScreen && c.playerId === seat.playerId) c.ws.close();
+          const rejoined = service.reconnect(roomCode, playerKey);
+          if (rejoined?.ok) {
+            for (const c of sockets(roomCode)) {
+              if (!c.isScreen && c.playerId === rejoined.playerId) c.ws.close();
             }
-            markSeatConnected(found, seat.playerId);
-            client = { ws, playerId: seat.playerId, isScreen: false };
-            sockets(found).add(client);
-            send(ws, { type: "welcome", playerId: seat.playerId, playerKey: seat.playerKey });
-            send(ws, { type: "state", room: viewOf(found), youId: seat.playerId });
+            code = roomCode;
+            client = { ws, playerId: rejoined.playerId, isScreen: false };
+            sockets(code).add(client);
+            send(ws, { type: "welcome", playerId: rejoined.playerId, playerKey: rejoined.playerKey });
+            send(ws, { type: "state", room: roomForViewer(service.snapshot(code)!.room), youId: rejoined.playerId });
             return;
           }
         }
 
         if (msg.hostKey !== undefined) {
-          if (msg.hostKey !== found.hostKey) return send(ws, { type: "error", error: "This Room's Host key is wrong." });
-          if (found.hostClaimed) {
-            const host = found.room.players.find((p) => p.isHost);
-            const seat = host ? found.seats.get(host.id) : undefined;
-            if (seat && !seat.connected) {
-              markSeatConnected(found, seat.playerId);
-              client = { ws, playerId: seat.playerId, isScreen: false };
-              sockets(found).add(client);
-              send(ws, { type: "welcome", playerId: seat.playerId, playerKey: seat.playerKey });
-              send(ws, { type: "state", room: viewOf(found), youId: seat.playerId });
-              return;
-            }
-            return send(ws, { type: "error", error: "This Room's Host has already joined." });
-          }
-          const claimed = claimHost(found, name, playerKey || undefined);
-          if ("error" in claimed) return send(ws, { type: "error", error: claimed.error });
-          armIdle(service, found);
+          const claimed = service.claimHost(roomCode, String(msg.hostKey), name, playerKey || undefined);
+          if (!claimed.ok) return send(ws, { type: "error", error: claimed.error });
+          code = roomCode;
           client = { ws, playerId: claimed.playerId, isScreen: false };
-          sockets(found).add(client);
+          sockets(code).add(client);
           send(ws, { type: "welcome", playerId: claimed.playerId, playerKey: claimed.playerKey });
-          broadcast(found);
+          if (claimed.reconnected) {
+            send(ws, { type: "state", room: roomForViewer(service.snapshot(code)!.room), youId: claimed.playerId });
+          } else {
+            broadcast(code);
+          }
           return;
         }
 
-        const joined = joinPlayer(service, found, name, playerKey || undefined);
-        if ("error" in joined) return send(ws, { type: "error", error: joined.error });
+        const joined = service.join(roomCode, name, playerKey || undefined);
+        if (!joined.ok) return send(ws, { type: "error", error: joined.error });
+        code = roomCode;
         client = { ws, playerId: joined.playerId, isScreen: false };
-        sockets(found).add(client);
+        sockets(code).add(client);
         send(ws, { type: "welcome", playerId: joined.playerId, playerKey: joined.playerKey });
-        send(ws, { type: "state", room: viewOf(found), youId: joined.playerId });
+        send(ws, { type: "state", room: roomForViewer(service.snapshot(code)!.room), youId: joined.playerId });
         return;
       }
 
-      if (msg.type === "action" && client && live) {
+      if (msg.type === "signal" && client && code) {
+        const to = typeof msg.to === "string" ? msg.to : "";
+        if (!to || !msg.payload || typeof msg.payload !== "object") return;
+        const from = client.isScreen ? "screen" : client.playerId;
+        for (const c of sockets(code)) {
+          const id = c.isScreen ? "screen" : c.playerId;
+          if (id === to) send(c.ws, { type: "signal", from, payload: msg.payload });
+        }
+        return;
+      }
+
+      if (msg.type === "action" && client && code) {
+        const snap = service.snapshot(code);
+        if (!snap) return;
         const action = parseAction(msg.action);
         if (!action) return send(ws, { type: "error", error: "That action is invalid." });
-        const host = live.room.players.find((p) => p.isHost);
-        if (client.isScreen && (action.type !== "dubEnded" || !host)) return;
+        const host = snap.room.players.find((p) => p.isHost);
+        const screenHostActions = new Set(["dubEnded", "beginClip", "pickClip", "startRecording", "cancelDub", "closeRoom"]);
+        if (client.isScreen && (!host || !screenHostActions.has(action.type))) return;
         if (action.type === "leave") {
           if (client.isScreen) return;
-          const error = service.dispatch(live, client.playerId, { type: "leave", playerId: client.playerId });
+          const error = service.dispatch(code, client.playerId, { type: "leave", playerId: client.playerId });
           if (error) send(ws, { type: "error", error });
           return;
         }
-        if (action.type === "submitTake") {
-          const prefix = `/media/takes/${live.room.code}/`;
-          const name = action.url.startsWith(prefix) ? action.url.slice(prefix.length) : "";
-          if (!safe(name) || !name.startsWith(`${client.playerId}-`)) {
-            return send(ws, { type: "error", error: "That Take was not uploaded." });
-          }
-          try {
-            await fs.promises.access(takeFile(service, live.room.code, name));
-          } catch {
-            return send(ws, { type: "error", error: "That Take was not uploaded." });
-          }
-        }
-        const error = service.dispatch(live, client.isScreen ? host!.id : client.playerId, action);
+        const error = service.dispatch(code, client.isScreen ? host!.id : client.playerId, action);
         if (error) send(ws, { type: "error", error });
       }
     });
 
     ws.on("close", () => {
-      if (!client || !live || !service.rooms.has(live.room.code)) return;
-      sockets(live).delete(client);
-      onSocketGone(service, live, { playerId: client.playerId, isScreen: client.isScreen }, remainingClients(live, client));
+      if (!client || !code || !service.snapshot(code)) return;
+      sockets(code).delete(client);
+      service.drop(code, { playerId: client.playerId, isScreen: client.isScreen }, remainingClients(code, client));
     });
   });
 
-  server.listen(port, () => console.log(`Mute Point ready on http://localhost:${port}`));
+  server.listen(port, () => console.log(`Mouthful ready on http://localhost:${port}`));
   server.on("close", () => clearInterval(beat));
 });

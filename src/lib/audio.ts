@@ -35,7 +35,7 @@ export function startRecording(stream: MediaStream): Recorder {
  * Microphone delay test: play three beeps, record them, and measure how late
  * each beep shows up in the recording. Returns the median delay in ms.
  */
-export async function measureMicDelay(stream: MediaStream): Promise<number> {
+export async function measureMicDelay(stream: MediaStream, onBeep?: (n: number) => void): Promise<number> {
   const ctx = new AudioContext();
   const recorder = startRecording(stream);
   const started = performance.now();
@@ -50,6 +50,7 @@ export async function measureMicDelay(stream: MediaStream): Promise<number> {
     osc.connect(gain).connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.08);
+    onBeep?.(i + 1);
   }
   await new Promise((r) => setTimeout(r, 600));
   const blob = await recorder.stop();

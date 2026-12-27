@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apply } from "@/game/room";
 import type { Action, Room } from "@/game/types";
 import { rememberMediaKey } from "@/lib/mediaSession";
 
@@ -13,9 +14,16 @@ export interface RoomConnection {
   youId: string | null;
   playerKey: string | null;
   error: string | null;
+  /** False while the socket is down and retrying. */
+  online: boolean;
   send: (action: Action) => void;
+  sendSignal: (to: string, payload: unknown) => void;
+  onSignal: (handler: (from: string, payload: unknown) => void) => () => void;
   clearError: () => void;
 }
+
+/** Safe to show before the server answers: small, reversible, and settled by the next state message. */
+const PREDICTED = new Set<Action["type"]>(["assignRole", "autoAssign", "setRecordingMode", "suggestClip", "cheer"]);
 
 function seatKey(code: string) {
   return `playerKey:${code}`;
@@ -27,7 +35,11 @@ export function useRoom(hello: Hello | null): RoomConnection {
   const [youId, setYouId] = useState<string | null>(null);
   const [playerKey, setPlayerKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [online, setOnline] = useState(true);
+  const youRef = useRef<string | null>(null);
+  youRef.current = youId;
   const wsRef = useRef<WebSocket | null>(null);
+  const signalHandlers = useRef(new Set<(from: string, payload: unknown) => void>());
   const helloKey = hello ? JSON.stringify(hello) : null;
 
   useEffect(() => {
@@ -43,6 +55,7 @@ export function useRoom(hello: Hello | null): RoomConnection {
       wsRef.current = ws;
       ws.onopen = () => {
         attempt = 0;
+        setOnline(true);
         if (helloMsg.type === "join") {
           let stored = sessionStorage.getItem(seatKey(helloMsg.code));
           if (!stored) {
@@ -72,23 +85,23 @@ export function useRoom(hello: Hello | null): RoomConnection {
         } else if (msg.type === "state") {
           const key = helloMsg.type === "hostScreen" ? helloMsg.hostKey : sessionStorage.getItem(seatKey(helloMsg.code)) || "";
           void rememberMediaKey(helloMsg.code, key).then(() => {
+            if (msg.room?.phase === "closed") closed = true;
             setRoom(msg.room);
             setYouId(msg.youId);
           });
         } else if (msg.type === "error") {
           setError(msg.error);
           if (/No Room|seat is gone|already joined|Host key/i.test(msg.error)) closed = true;
+        } else if (msg.type === "signal" && typeof msg.from === "string") {
+          for (const handler of signalHandlers.current) handler(msg.from, msg.payload);
         }
       };
       ws.onclose = () => {
         if (closed) return;
-        setRoom((r) => {
-          if (r?.phase === "closed") return r;
-          const wait = Math.min(4000, 300 * 2 ** attempt);
-          attempt += 1;
-          retry = window.setTimeout(connect, wait);
-          return r;
-        });
+        setOnline(false);
+        const wait = Math.min(4000, 300 * 2 ** attempt);
+        attempt += 1;
+        retry = window.setTimeout(connect, wait);
       };
     };
 
@@ -101,8 +114,32 @@ export function useRoom(hello: Hello | null): RoomConnection {
   }, [helloKey]);
 
   const send = useCallback((action: Action) => {
-    wsRef.current?.send(JSON.stringify({ type: "action", action }));
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      setError("You're offline for a moment. Try that again once you're reconnected.");
+      return;
+    }
+    wsRef.current.send(JSON.stringify({ type: "action", action }));
+    const you = youRef.current;
+    if (!you || !PREDICTED.has(action.type)) return;
+    setRoom((r) => {
+      if (!r) return r;
+      const next = apply(r, you, action);
+      return next.ok ? next.room : r;
+    });
   }, []);
 
-  return { room, youId, playerKey, error, send, clearError: () => setError(null) };
+  const sendSignal = useCallback((to: string, payload: unknown) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify({ type: "signal", to, payload }));
+  }, []);
+
+  const onSignal = useCallback((handler: (from: string, payload: unknown) => void) => {
+    signalHandlers.current.add(handler);
+    return () => {
+      signalHandlers.current.delete(handler);
+    };
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  return { room, youId, playerKey, error, online, send, sendSignal, onSignal, clearError };
 }
