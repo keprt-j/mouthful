@@ -13,7 +13,8 @@ import {
 } from "@heroicons/react/24/solid";
 import { motion } from "motion/react";
 import { use, useEffect, useMemo, useState } from "react";
-import { ClipArt, ClipPreview, ClipShelf, type ShelfItem } from "@/components/Clips";
+import { ClipPicker } from "@/components/ClipWheel";
+import { ClipArt, ClipPreview, type ShelfItem } from "@/components/Clips";
 import { DubStage } from "@/components/DubStage";
 import {
   CloseRoomSheet,
@@ -251,20 +252,23 @@ function Lobby({ room, hostName, send, onReplay }: { room: Room; hostName: strin
             <PlayIcon className="icon-l" aria-hidden="true" />
           </button>
         )}
-        <ClipShelf
-          id="starter"
-          title="Starter Set"
-          loading={starter.state === "loading"}
-          items={starter.clips.map((clip) => ({ clip, votes: room.suggestions.filter((s) => s.clipId === clip.id).length }))}
-          empty={
-            <>
-              The Starter Set didn't load. <Button onClick={starter.retry}>Try again</Button>
-            </>
-          }
+        <ClipPicker
+          packs={[
+            {
+              id: "starter",
+              title: "Starter Set",
+              loading: starter.state === "loading",
+              items: starter.clips.map((clip) => ({ clip, votes: room.suggestions.filter((s) => s.clipId === clip.id).length })),
+              empty: (
+                <>
+                  The Starter Set didn't load. <Button onClick={starter.retry}>Try again</Button>
+                </>
+              ),
+            },
+            ...(submitted.length > 0 ? [{ id: "submitted", title: "In this Room", items: submitted }] : []),
+          ]}
           onOpen={show}
         />
-        {/* Last, so a Clip arriving never moves the cards someone is about to tap. */}
-        {submitted.length > 0 && <ClipShelf id="submitted" title="In this Room" items={submitted} onOpen={show} />}
         <p className="muted">Recording {room.recordingMode === "inTurns" ? "In Turns" : "Together"}. Any Player can change it, or make a Clip, on their phone.</p>
       </div>
       <ClipPreview

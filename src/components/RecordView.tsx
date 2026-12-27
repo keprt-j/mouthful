@@ -12,15 +12,14 @@ import { isYoutubeClipUrl } from "@/lib/youtubeClip";
 import { ClipPicture, type ClipClock } from "./ClipPicture";
 import { RoundProgress } from "./RoomParts";
 import { Button, Spinner, useSlow } from "./ui/Button";
-import { Face, Meter, Odometer } from "./ui/bits";
+import { Face, Fold, Meter, Odometer } from "./ui/bits";
 import { settle, spring } from "./ui/motionPresets";
 import { useToasts } from "./ui/Toasts";
 import { Waveform } from "./Waveform";
 
 function DelaySlider({ value, onChange }: { value: number; onChange: (ms: number) => void }) {
   return (
-    <details className="advanced">
-      <summary>Advanced</summary>
+    <Fold summary="Advanced">
       <label>
         <span className="split">
           Mic delay <output>{value} ms</output>
@@ -28,7 +27,7 @@ function DelaySlider({ value, onChange }: { value: number; onChange: (ms: number
         <input type="range" min={-200} max={600} step={5} value={value} onChange={(e) => onChange(Number(e.target.value))} />
       </label>
       <p className="muted small">Raise it if your voice lands late in the Dub. Lower it if it lands early.</p>
-    </details>
+    </Fold>
   );
 }
 

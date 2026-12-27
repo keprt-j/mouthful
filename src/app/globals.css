@@ -373,10 +373,11 @@ main.home { position: relative; isolation: isolate; max-width: 64rem; padding-to
 .beeps i.is-on { background: var(--lamp); }
 
 .advanced { width: 100%; text-align: left; }
-.advanced summary { display: flex; align-items: center; min-height: 44px; color: var(--fog); font-weight: 600; cursor: pointer; }
-.advanced summary::before { content: ""; width: 8px; height: 8px; margin: 0 12px 0 4px; border: solid; border-width: 0 1px 1px 0; rotate: -45deg; transition: rotate var(--quick) var(--ease-out); }
-.advanced[open] summary::before { rotate: 45deg; }
+.advanced summary, .advanced-summary { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fog); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.advanced summary::before, .advanced-summary::before { content: ""; width: 8px; height: 8px; margin: 0 12px 0 4px; border: solid; border-width: 0 1px 1px 0; rotate: -45deg; transition: rotate var(--quick) var(--ease-out); }
+.advanced[open] summary::before, .advanced.is-open .advanced-summary::before { rotate: 45deg; }
 .advanced summary::-webkit-details-marker { display: none; }
+.advanced-body { overflow: hidden; }
 
 /* Recording */
 .booth { display: flex; flex-direction: column; gap: 14px; }
@@ -463,6 +464,31 @@ main.home { position: relative; isolation: isolate; max-width: 64rem; padding-to
 .podium { display: grid; gap: 10px; }
 .podium li { display: flex; align-items: center; gap: 12px; padding: 10px 18px 10px 10px; border: 1px solid var(--rule); }
 .podium .is-top { padding-block: 18px; border-color: var(--bone); background: var(--bone); color: var(--ink); font-size: 1.35rem; }
+
+/* Packs on the page. The wheel opens over a dimmed screen. */
+.clip-picker { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.pack-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.pack-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--rule); background: transparent; color: var(--fog); font: inherit; font-weight: 600; cursor: pointer; }
+.pack-tabs button.is-on { border-color: var(--bone); color: var(--bone); }
+.clip-wheel-stage { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: min(100%, 28rem); min-width: 0; }
+.clip-wheel-open { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.clip-wheel-stage .clip-tools { justify-content: flex-start; }
+.wheel-overlay { position: fixed; z-index: 45; inset: 0; display: grid; place-items: center; padding: 36px clamp(28px, 5vw, 64px); background: rgb(8 7 6 / 0.94); touch-action: none; overscroll-behavior: none; }
+.wheel-overlay-close { position: absolute; top: max(16px, env(safe-area-inset-top)); right: clamp(16px, 4vw, 32px); min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--fog); font: inherit; font-weight: 600; cursor: pointer; }
+.clip-wheel.is-overlay { display: grid; grid-template-columns: minmax(0, 1fr) minmax(11rem, 16rem); align-items: center; gap: 24px 36px; width: min(100%, 76rem); min-height: min(78svh, 36rem); }
+.clip-wheel-dial { position: relative; height: min(78svh, 36rem); overflow: hidden; touch-action: none; cursor: grab; mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent); }
+.clip-wheel-dial:active { cursor: grabbing; }
+.clip-wheel-item { position: absolute; top: 50%; left: 0.4em; right: 0.4em; max-width: calc(100% - 0.8em); margin-top: -0.55em; padding: 0; border: 0; background: none; color: var(--fog); font-family: var(--font-display), "Times New Roman", serif; font-size: clamp(1.8rem, 3.2vw, 3rem); font-weight: 500; letter-spacing: -0.03em; line-height: 1.05; text-align: left; white-space: normal; transform-origin: left center; cursor: pointer; }
+.clip-wheel-item.is-on { color: var(--bone); }
+.clip-wheel.is-overlay .clip-wheel-stage { width: 100%; pointer-events: none; }
+
+@media (max-width: 720px) {
+  .wheel-overlay { padding: 72px 22px 28px; align-items: stretch; }
+  .clip-wheel.is-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(16rem, 1fr); gap: 18px; width: 100%; min-height: 0; height: 100%; }
+  .clip-wheel.is-overlay .clip-wheel-stage { order: -1; width: 9.5rem; }
+  .clip-wheel.is-overlay .clip-wheel-dial { height: 100%; min-height: 16rem; }
+  .clip-wheel-item { left: 0.15em; right: 0.6em; max-width: calc(100% - 0.8em); font-size: clamp(1.35rem, 6.4vw, 1.75rem); }
+}
 
 /* My Clips */
 .clip-list { display: grid; gap: 10px; }
@@ -559,7 +585,7 @@ kbd { padding: 1px 8px; background: rgb(8 7 6 / 0.14); font: inherit; font-size:
 .trim-grip:hover::after, .is-selected .trim-grip::after { top: 0; bottom: 0; left: 0; width: 6px; background: var(--lamp); }
 .trim-grip.is-end:hover::after, .is-selected .trim-grip.is-end::after { right: 0; left: auto; }
 
-.timeline-line { position: absolute; display: flex; align-items: center; overflow: hidden; border: 1px solid var(--role); background: color-mix(in srgb, var(--role) 30%, var(--void)); color: var(--bone); font-size: 0.9rem; cursor: grab; touch-action: none; }
+.timeline-line { position: absolute; display: flex; align-items: center; overflow: hidden; border: 1px solid var(--role); background: color-mix(in srgb, var(--role) 48%, var(--void)); color: var(--bone); font-size: 0.9rem; cursor: grab; touch-action: none; }
 .timeline-line span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 .timeline-line.is-selected { outline: 1px solid var(--bone); }
 .timeline-line.is-held { z-index: 3; background: color-mix(in srgb, var(--role) 55%, var(--void)); box-shadow: var(--lift); outline: 1px solid var(--bone); scale: 1 1.12; cursor: grabbing; }
@@ -577,8 +603,10 @@ kbd { padding: 1px 8px; background: rgb(8 7 6 / 0.14); font: inherit; font-size:
 .role-pick { padding: 2px; border: 1px solid transparent; background: none; cursor: pointer; }
 .role-pick[aria-pressed="true"] { border-color: var(--bone); }
 .role-edit input { flex: 1; min-width: 0; min-height: 44px !important; }
+.lines { padding-inline: 20px; }
 .lines ul { display: grid; gap: 10px; }
 .lines .sticky-title { top: 0; }
+.lines-title { font-size: 1.45rem; }
 .line-card { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 14px; border-left-width: 3px; }
 .line-card.is-selected { background: var(--shade); }
 .line-card .chip { min-height: 44px; }

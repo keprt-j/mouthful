@@ -1,9 +1,7 @@
 "use client";
 
 import { CheckIcon } from "@heroicons/react/24/solid";
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
-import { leaveFast, settle, spring } from "./motionPresets";
 
 /** Say what is happening now, and how much of it is done from 0 to 1. */
 export type Report = (label: string, done: number) => void;
@@ -71,8 +69,9 @@ export function Spinner({ value }: { value?: number }) {
 }
 
 /**
- * A button for work that takes time. It shrinks into a spinner if the work is
- * slow, then becomes a check. Return false from the action to skip the check.
+ * A button for work that takes time. A slow wait swaps the label for a spinner,
+ * then a check. The button keeps its size, so a short error does not collapse it.
+ * Return false from the action to skip the check.
  */
 export function ActionButton({
   children,
@@ -111,48 +110,37 @@ export function ActionButton({
     window.setTimeout(() => alive.current && setState("idle"), 900);
   }
 
-  const round = slow || state === "done";
+  const waiting = state === "busy" && slow;
   return (
     <span className={`btn-slot${block ? " btn-block" : ""}`}>
-      <motion.button
+      <button
         type={type}
-        className={`btn btn-${look} btn-morph${state === "done" ? " is-done" : ""}`}
-        initial={false}
-        animate={{ width: round ? 54 : block ? "100%" : "auto", borderRadius: round ? 27 : 0 }}
-        transition={spring}
+        className={`btn btn-${look} btn-morph${block ? " btn-block" : ""}${state === "done" ? " is-done" : ""}`}
         disabled={disabled}
         aria-disabled={state !== "idle"}
         aria-busy={state === "busy"}
         onClick={() => void run()}
       >
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.span
-            key={round ? (state === "done" ? "done" : "busy") : "idle"}
-            className="btn-face"
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1, transition: settle }}
-            exit={{ opacity: 0, transition: leaveFast }}
-          >
-            {state === "done" ? (
-              <>
-                <CheckIcon className="icon-s" aria-hidden="true" />
-                <span className="sr-only">Done</span>
-              </>
-            ) : round ? (
-              <>
-                <Spinner value={note?.done} />
-                <span className="sr-only">{busyLabel}</span>
-              </>
-            ) : (
-              <>
-                {Icon && <Icon className="icon-s" aria-hidden="true" />}
-                <span>{children}</span>
-              </>
-            )}
-          </motion.span>
-        </AnimatePresence>
-      </motion.button>
-      {slow && note && (
+        <span className="btn-face">
+          {state === "done" ? (
+            <>
+              <CheckIcon className="icon-s" aria-hidden="true" />
+              <span className="sr-only">Done</span>
+            </>
+          ) : waiting ? (
+            <>
+              <Spinner value={note?.done} />
+              <span>{busyLabel}</span>
+            </>
+          ) : (
+            <>
+              {Icon && <Icon className="icon-s" aria-hidden="true" />}
+              <span>{children}</span>
+            </>
+          )}
+        </span>
+      </button>
+      {waiting && note && (
         <small className="btn-note" role="status">
           {note.label} {Math.round(note.done * 100)}%
         </small>

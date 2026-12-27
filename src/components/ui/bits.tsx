@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { chunk, cleanRoomCode, ROOM_CODE_LENGTH } from "@/lib/roomCode";
 import { settle, spring } from "./motionPresets";
 
@@ -125,9 +125,35 @@ export function Meter({ value, label, live }: { value: number; label: string; li
   );
 }
 
+/** A disclosure that opens and closes by growing, instead of jumping. */
+export function Fold({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
+  return (
+    <div className={`advanced${open ? " is-open" : ""}`}>
+      <button type="button" className="advanced-summary" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {summary}
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            className="advanced-body"
+            initial={reduce ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reduce ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: reduce ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export function Face({ name, src, color }: { name: string; src?: string; color?: string }) {
   return (
-    <span className="face" style={color ? { borderBottomColor: color, borderBottomWidth: 3 } : undefined} aria-hidden="true">
+    <span className="face" style={color ? { borderBottomColor: color, borderBottomWidth: 4, boxShadow: `inset 3px 0 0 ${color}` } : undefined} aria-hidden="true">
       {src ? <img src={src} alt="" /> : name.trim().charAt(0).toUpperCase() || "?"}
     </span>
   );

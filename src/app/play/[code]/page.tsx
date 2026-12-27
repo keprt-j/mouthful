@@ -21,7 +21,8 @@ import {
 import { motion } from "motion/react";
 import { use, useEffect, useState } from "react";
 import { ClipEditor } from "@/components/ClipEditor";
-import { ClipPreview, ClipShelf, type ShelfItem } from "@/components/Clips";
+import { ClipPicker } from "@/components/ClipWheel";
+import { ClipPreview, type ShelfItem } from "@/components/Clips";
 import { MicCheck, RecordView } from "@/components/RecordView";
 import {
   CloseRoomSheet,
@@ -383,26 +384,27 @@ function LobbyView({ room, youId, playerKey, send }: { room: Room; youId: string
         <h1>{me.isHost ? "Pick a Clip to begin" : "Suggest a Clip"}</h1>
         <ModePicker room={room} send={send} />
       </div>
-      <ClipShelf
-        id="starter"
-        title="Starter Set"
-        loading={starter.state === "loading"}
-        items={starter.clips.map((clip) => ({
-          clip,
-          votes: room.suggestions.filter((s) => s.clipId === clip.id).length,
-        }))}
-        empty={
-          <>
-            The Starter Set didn't load. <Button onClick={starter.retry}>Try again</Button>
-          </>
-        }
+      <ClipPicker
+        packs={[
+          {
+            id: "starter",
+            title: "Starter Set",
+            loading: starter.state === "loading",
+            items: starter.clips.map((clip) => ({
+              clip,
+              votes: room.suggestions.filter((s) => s.clipId === clip.id).length,
+            })),
+            empty: (
+              <>
+                The Starter Set didn't load. <Button onClick={starter.retry}>Try again</Button>
+              </>
+            ),
+          },
+          ...(mine.length > 0 ? [{ id: "mine", title: "My Clips", items: mine.map((m) => ({ clip: m.clip, video: m.video })) }] : []),
+          ...(submitted.length > 0 ? [{ id: "submitted", title: "In this Room", items: submitted }] : []),
+        ]}
         onOpen={(item, artId) => setOpen({ item, artId })}
       />
-      {mine.length > 0 && (
-        <ClipShelf id="mine" title="My Clips" items={mine.map((m) => ({ clip: m.clip, video: m.video }))} onOpen={(item, artId) => setOpen({ item, artId })} />
-      )}
-      {/* Last, so a Clip arriving never moves the cards someone is about to tap. */}
-      {submitted.length > 0 && <ClipShelf id="submitted" title="In this Room" items={submitted} onOpen={(item, artId) => setOpen({ item, artId })} />}
       <div className="dock row">
         <Button icon={PlusIcon} onClick={() => setEditing("new")}>
           Make a Clip

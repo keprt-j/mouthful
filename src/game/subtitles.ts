@@ -1,3 +1,4 @@
+import { ROLE_COLORS } from "./roleColors";
 import type { Line, Role } from "./types";
 
 export interface Cue {
@@ -64,8 +65,6 @@ export function parseSubtitles(input: string): Cue[] {
   return peeled;
 }
 
-const COLORS = ["#f59e0b", "#38bdf8", "#f472b6", "#a3e635", "#c084fc", "#fb7185", "#2dd4bf", "#facc15"];
-
 /** Turn cues into Roles and Lines. Cues without a speaker share one Role. */
 export function cuesToClipParts(cues: Cue[]): { roles: Role[]; lines: Line[] } {
   const names: string[] = [];
@@ -73,7 +72,7 @@ export function cuesToClipParts(cues: Cue[]): { roles: Role[]; lines: Line[] } {
     const name = cue.speaker ?? "Speaker";
     if (!names.includes(name)) names.push(name);
   }
-  const roles = names.slice(0, 8).map((name, i) => ({ id: `r${i + 1}`, name, color: COLORS[i] }));
+  const roles = names.slice(0, 8).map((name, i) => ({ id: `r${i + 1}`, name, color: ROLE_COLORS[i] }));
   const roleId = (speaker: string | null) => {
     const i = Math.min(names.indexOf(speaker ?? "Speaker"), 7);
     return roles[i].id;

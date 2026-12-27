@@ -24,6 +24,7 @@ import {
 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { contrastRoles, nextRoleColor, ROLE_COLORS } from "@/game/roleColors";
 import { cuesToClipParts, parseSubtitles } from "@/game/subtitles";
 import type { Clip, Line, Role } from "@/game/types";
 import { change, redo, startHistory, undo, type History } from "@/lib/history";
@@ -37,14 +38,13 @@ import { useMyClips } from "@/lib/useClips";
 import { isYoutubeClipUrl, MAX_LINK_CLIP_MS, parseYoutubeInput } from "@/lib/youtubeClip";
 import { isTyping, Timeline, type EditClock, type Selection } from "./Timeline";
 import { ActionButton, Button, type Report } from "./ui/Button";
-import { Face } from "./ui/bits";
+import { Face, Fold } from "./ui/bits";
 import { leaveFast, spring } from "./ui/motionPresets";
 import { Sheet } from "./ui/Sheet";
 import { IconButton } from "./ui/Tip";
 import { useToasts } from "./ui/Toasts";
 import { YouTubeClipPlayer, type YouTubeClipPlayerHandle } from "./YouTubeClipPlayer";
 
-const ROLE_COLORS = ["#2f9e97", "#d99a00", "#c2410c", "#4c6ef5", "#a03fc0", "#2f8f46", "#c2255c", "#0c8599"];
 const MAX_FILE_MS = 5 * 60 * 1000;
 const FIRST_ROLE: Role = { id: "r1", name: "Role 1", color: ROLE_COLORS[0] };
 
@@ -109,7 +109,7 @@ function draftFrom({ clip, video, stem }: StoredClip, replaces: string | null): 
     title: clip.title,
     stem: stem ? new File([stem], "saved with this Clip", { type: stem.type }) : null,
     history: startHistory({
-      roles: clip.roles,
+      roles: contrastRoles(clip.roles),
       lines: clip.lines.map((l) => ({ ...l, startMs: l.startMs + from, endMs: l.endMs + from })),
       // A file's one piece is measured from the video itself once it loads.
       pieces: link ? [{ id: newId("p"), startMs: from, endMs: from + clip.durationMs }] : [],
@@ -120,11 +120,14 @@ function draftFrom({ clip, video, stem }: StoredClip, replaces: string | null): 
 /** Clip editor: load a video file, a downloaded Clip or a YouTube link, cut it, mark lines, save to My Clips. */
 export function ClipEditor({
   start,
+  openDownloaded,
   onSubmit,
   onClose,
 }: {
   /** A saved Clip to edit. */
   start?: StoredClip;
+  /** Open straight onto adding a Clip that was downloaded earlier. */
+  openDownloaded?: boolean;
   /** Inside a Room: send the Clip there. */
   onSubmit?: (entry: StoredClip, report: Report) => Promise<boolean>;
   onClose: () => void;
@@ -342,11 +345,15 @@ export function ClipEditor({
     return () => window.clearInterval(id);
   }, [kind]);
 
-  async function openFile(f: File) {
+  async function openFile(f: File, downloadedOnly = false) {
     const saved = await unpackClip(f).catch(() => null);
     if (saved) {
       load(draftFrom(saved, null));
       toast({ text: `Opened “${saved.clip.title}” with ${count(saved.clip.roles.length, "Role")} and ${count(saved.clip.lines.length, "line")}`, tone: "good" });
+      return;
+    }
+    if (downloadedOnly) {
+      setStatus("That file isn't a downloaded Clip. Use Make a Clip for an ordinary video.");
       return;
     }
     if (!f.type.startsWith("video/")) {
@@ -370,7 +377,7 @@ export function ClipEditor({
       return;
     }
     const before = { roles, lines };
-    const next = r.length ? r.map((role, i) => ({ ...role, color: role.color || ROLE_COLORS[i % ROLE_COLORS.length] })) : roles;
+    const next = r.length ? contrastRoles(r) : roles;
     edit(() => ({ roles: next, lines: l }));
     setActive(next[0].id);
     toast({
@@ -526,7 +533,7 @@ export function ClipEditor({
   function addRole() {
     let n = roles.length + 1;
     while (roles.some((r) => r.id === `r${n}`)) n += 1;
-    const role = { id: `r${n}`, name: `Role ${n}`, color: ROLE_COLORS[(n - 1) % ROLE_COLORS.length] };
+    const role = { id: `r${n}`, name: `Role ${n}`, color: nextRoleColor(roles.map((r) => r.color)) };
     setRoles((rs) => [...rs, role]);
     setActive(role.id);
   }
@@ -670,7 +677,7 @@ export function ClipEditor({
   const head = (
     <header className="editor-head">
       <IconButton label="Back" icon={IconArrowLeft} onClick={back} />
-      <h1>{replaces ? "Edit Clip" : "Make a Clip"}</h1>
+      <h1>{replaces ? "Edit Clip" : openDownloaded ? "Add a downloaded Clip" : "Make a Clip"}</h1>
       {kind !== "pick" && !replaces && (
         <Button
           look="plain"
@@ -691,8 +698,10 @@ export function ClipEditor({
     return (
       <section className="editor">
         {head}
-        <div className="doors">
-          <label
+        <motion.div className="doors" layout transition={spring}>
+          {!openDownloaded && <motion.label
+            layout
+            transition={spring}
             className={`panel drop${over ? " is-over" : ""}`}
             onDragOver={(e) => {
               e.preventDefault();
@@ -706,11 +715,19 @@ export function ClipEditor({
             }}
           >
             <IconUpload className="icon-l" aria-hidden="true" />
-            <b>{over ? "Drop it here" : "Choose a video"}</b>
-            <span className="muted small">Or drag one in. Cut it down to 5 minutes or less here. A Clip you downloaded opens with its script.</span>
+            <b>{over ? "Drop it here" : "Make a Clip"}</b>
+            <span className="muted small">Choose a video, or drag one in. Cut it down to 5 minutes or less here.</span>
             <input className="sr-only" type="file" accept="video/*,.json" onChange={(e) => e.target.files?.[0] && void openFile(e.target.files[0])} />
-          </label>
-          <form
+          </motion.label>}
+          <motion.label layout transition={spring} className="panel drop">
+            <IconUpload className="icon-l" aria-hidden="true" />
+            <b>Add a downloaded Clip</b>
+            <span className="muted small">Open a Clip you downloaded earlier. The video and its script come back together, ready to dub.</span>
+            <input className="sr-only" type="file" accept="video/*,.json" onChange={(e) => e.target.files?.[0] && void openFile(e.target.files[0], true)} />
+          </motion.label>
+          {!openDownloaded && <motion.form
+            layout
+            transition={spring}
             className="panel door"
             onSubmit={(e) => {
               e.preventDefault();
@@ -763,12 +780,11 @@ export function ClipEditor({
               {matches.length ? "Start fresh" : "Use this link"}
             </Button>
             <p className="muted small">We save your script: the trim, Roles and lines. The video stays on YouTube.</p>
-            <details className="advanced">
-              <summary>What a YouTube Clip can't do</summary>
+            <Fold summary="What a YouTube Clip can't do">
               <p className="muted small">If the video is taken down, the Clip stops working. It plays in YouTube's player, so you can trim the ends but not cut out the middle. There's no original waveform and the Dub can't be saved as a video. The video has to allow embedding.</p>
-            </details>
-          </form>
-        </div>
+            </Fold>
+          </motion.form>}
+        </motion.div>
         {status && (
           <p role="alert" className="error">
             {status}
@@ -915,8 +931,7 @@ export function ClipEditor({
                 Add a Role
               </Button>
             )}
-            <details className="advanced">
-              <summary>Subtitles and music</summary>
+            <Fold summary="Subtitles and music">
               <label className="file-row">
                 Import lines from an SRT or VTT file
                 <input type="file" accept=".srt,.vtt" onChange={(e) => e.target.files?.[0] && void importSubs(e.target.files[0])} />
@@ -927,12 +942,13 @@ export function ClipEditor({
                   <input type="file" accept="audio/*" onChange={(e) => setStem(e.target.files?.[0] ?? null)} />
                 </label>
               )}
-            </details>
+            </Fold>
           </section>
 
           <section className="lines">
-            <h2 className="sticky-title">
+            <h2 className="sticky-title lines-title">
               Lines <span className="count">{shown.length}</span>
+              <span className="count">{roles.length} {roles.length === 1 ? "Role" : "Roles"}</span>
             </h2>
             {shown.length === 0 && <p className="muted">Play the video and press Mark when someone starts talking, then again when they stop.</p>}
             {lines.length > shown.length && (

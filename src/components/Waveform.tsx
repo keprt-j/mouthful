@@ -38,11 +38,16 @@ export function Waveform({
       }
       const drawWave = (peaks: number[], color: string) => {
         if (!peaks.length) return;
-        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
         const bar = width / peaks.length;
         peaks.forEach((peak, i) => {
           const h = Math.max(2, peak * (height * 0.86));
-          ctx.fillRect(i * bar, mid - h / 2, Math.max(1, bar - 1), h);
+          const x = i * bar + bar / 2;
+          ctx.beginPath();
+          ctx.moveTo(x, mid - h / 2);
+          ctx.lineTo(x, mid + h / 2);
+          ctx.stroke();
         });
       };
       drawWave(original, originalColor);
