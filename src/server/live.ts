@@ -30,6 +30,7 @@ interface Seat {
   playerId: string;
   playerKey: string;
   connected: boolean;
+  ip: string;
 }
 
 interface LiveRoom {
@@ -42,6 +43,7 @@ interface LiveRoom {
   screenTimer?: ReturnType<typeof setTimeout>;
   leaveTimers: Map<string, ReturnType<typeof setTimeout>>;
   removedKeys: Set<string>;
+  removedIps: Set<string>;
   createdAt: number;
   lastActiveAt: number;
   unclaimedTimer?: ReturnType<typeof setTimeout>;
@@ -70,9 +72,10 @@ export interface RoomService {
   create(): { code: string; hostKey: string };
   snapshot(code: string): RoomSnapshot | undefined;
   codes(): string[];
-  claimHost(code: string, hostKey: string, name: string, playerKey?: string): SeatResult;
+  claimHost(code: string, hostKey: string, name: string, playerKey?: string, ip?: string): SeatResult;
   reconnect(code: string, playerKey: string): SeatResult | null;
-  join(code: string, name: string, playerKey?: string): SeatResult;
+  join(code: string, name: string, playerKey?: string, ip?: string): SeatResult;
+  save(): void;
   denyTakeUpload(code: string, playerId: string, playerKey: string, lineId: string): string | null;
   denyClipUpload(code: string, playerId: string, playerKey: string, clipId: string): string | null;
   attachScreen(code: string, hostKey: string): ScreenResult;
@@ -168,7 +171,27 @@ export function createRoomService(opts: {
     rooms.delete(live.room.code);
     void fs.promises.rm(path.join(opts.takesDir, live.room.code), { recursive: true, force: true });
     void fs.promises.rm(path.join(opts.mediaDir, live.room.code), { recursive: true, force: true });
+    saveRooms();
     opts.onClose?.(live.room.code, live.room);
+  }
+
+  function roomsFile() {
+    return path.join(path.dirname(opts.takesDir), "rooms.json");
+  }
+
+  function saveRooms() {
+    const saved = [...rooms.values()].map((live) => ({
+      room: live.room,
+      hostKey: live.hostKey,
+      hostClaimed: live.hostClaimed,
+      seats: [...live.seats.values()].map(({ playerId, playerKey, ip }) => ({ playerId, playerKey, ip })),
+      removedKeys: [...live.removedKeys],
+      removedIps: [...live.removedIps],
+      createdAt: live.createdAt,
+      lastActiveAt: live.lastActiveAt,
+    }));
+    fs.mkdirSync(path.dirname(roomsFile()), { recursive: true });
+    fs.writeFileSync(roomsFile(), JSON.stringify(saved));
   }
 
   function dispatchLive(live: LiveRoom, actorId: string, action: Action): string | null {
@@ -199,13 +222,18 @@ export function createRoomService(opts: {
     const result = apply(live.room, actorId, action);
     if (!result.ok) return result.error;
     live.room = result.room;
-    if (action.type === "removePlayer") {
-      const seat = live.seats.get(action.playerId);
-      if (seat) live.removedKeys.add(seat.playerKey);
-      live.seats.delete(action.playerId);
-      const timer = live.leaveTimers.get(action.playerId);
+    if (action.type === "removePlayer" || action.type === "leave") {
+      const goneId = action.playerId;
+      const seat = live.seats.get(goneId);
+      if (action.type === "removePlayer" && seat) {
+        live.removedKeys.add(seat.playerKey);
+        const shared = [...live.seats.values()].some((other) => other.playerId !== goneId && other.ip && other.ip === seat.ip);
+        if (seat.ip && !shared) live.removedIps.add(seat.ip);
+      }
+      live.seats.delete(goneId);
+      const timer = live.leaveTimers.get(goneId);
       if (timer) clearTimeout(timer);
-      live.leaveTimers.delete(action.playerId);
+      live.leaveTimers.delete(goneId);
     }
     live.lastActiveAt = Date.now();
     if (live.room.phase === "closed") {
@@ -222,6 +250,7 @@ export function createRoomService(opts: {
     if (live.room.phase !== "cheer") clearTimeout(live.cheerTimer);
     armIdle(live);
     opts.onChange?.(live.room.code);
+    saveRooms();
     return null;
   }
 
@@ -259,6 +288,7 @@ export function createRoomService(opts: {
         screenConnected: false,
         leaveTimers: new Map(),
         removedKeys: new Set(),
+        removedIps: new Set(),
         createdAt: Date.now(),
         lastActiveAt: Date.now(),
       };
@@ -266,6 +296,7 @@ export function createRoomService(opts: {
       live.unclaimedTimer = setTimeout(() => {
         if (rooms.has(code) && !live.hostClaimed) close(live);
       }, UNCLAIMED_MS);
+      saveRooms();
       return { code, hostKey };
     },
     snapshot(code) {
@@ -275,7 +306,7 @@ export function createRoomService(opts: {
     codes() {
       return [...rooms.keys()];
     },
-    claimHost(code, hostKey, name, playerKey) {
+    claimHost(code, hostKey, name, playerKey, ip = "") {
       const live = liveOf(code);
       if (!live) return { ok: false, error: "No Room with that code." };
       if (hostKey !== live.hostKey) return { ok: false, error: "This Room's Host key is wrong." };
@@ -292,11 +323,12 @@ export function createRoomService(opts: {
       const key = playerKey || newId();
       live.hostClaimed = true;
       live.room = createRoom(live.room.code, { id: playerId, name });
-      live.seats.set(playerId, { playerId, playerKey: key, connected: true });
+      live.seats.set(playerId, { playerId, playerKey: key, connected: true, ip });
       live.lastActiveAt = Date.now();
       clearTimeout(live.unclaimedTimer);
       armIdle(live);
       opts.onChange?.(code);
+      saveRooms();
       return { ok: true, playerId, playerKey: key, reconnected: false };
     },
     reconnect(code, playerKey) {
@@ -307,18 +339,23 @@ export function createRoomService(opts: {
       markConnected(live, seat.playerId);
       return { ok: true, playerId: seat.playerId, playerKey: seat.playerKey, reconnected: true };
     },
-    join(code, name, playerKey) {
+    join(code, name, playerKey, ip = "") {
       const live = liveOf(code);
       if (!live) return { ok: false, error: "No Room with that code." };
       if (playerKey && live.removedKeys.has(playerKey)) return { ok: false, error: "The Host removed you from this Room." };
+      if (ip && live.removedIps.has(ip)) return { ok: false, error: "The Host removed you from this Room." };
       if (playerKey && reconnect(live, playerKey)) return { ok: false, error: "That seat is already taken." };
       if (!live.hostClaimed) return { ok: false, error: "The Host hasn't joined yet." };
       const playerId = newId();
       const error = dispatchLive(live, playerId, { type: "join", playerId, name });
       if (error) return { ok: false, error };
       const key = playerKey || newId();
-      live.seats.set(playerId, { playerId, playerKey: key, connected: true });
+      live.seats.set(playerId, { playerId, playerKey: key, connected: true, ip });
+      saveRooms();
       return { ok: true, playerId, playerKey: key, reconnected: false };
+    },
+    save() {
+      saveRooms();
     },
     attachScreen(code, hostKey) {
       const live = liveOf(code);
@@ -439,7 +476,74 @@ export function createRoomService(opts: {
     },
   };
 
+  restoreRooms();
   return service;
+
+  function restoreRooms() {
+    const file = roomsFile();
+    if (!fs.existsSync(file)) return;
+    let saved: Array<{
+      room: Room;
+      hostKey: string;
+      hostClaimed: boolean;
+      seats: { playerId: string; playerKey: string; ip: string }[];
+      removedKeys: string[];
+      removedIps: string[];
+      createdAt: number;
+      lastActiveAt: number;
+    }>;
+    try {
+      saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      return;
+    }
+    for (const item of saved) {
+      if (!item?.room?.code || item.room.phase === "closed") continue;
+      const live: LiveRoom = {
+        room: item.room,
+        hostKey: item.hostKey,
+        hostClaimed: item.hostClaimed,
+        seats: new Map(item.seats.map((seat) => [seat.playerId, { ...seat, connected: false }])),
+        screenConnected: false,
+        leaveTimers: new Map(),
+        removedKeys: new Set(item.removedKeys ?? []),
+        removedIps: new Set(item.removedIps ?? []),
+        createdAt: item.createdAt,
+        lastActiveAt: item.lastActiveAt,
+      };
+      rooms.set(live.room.code, live);
+      if (!live.hostClaimed) {
+        live.unclaimedTimer = setTimeout(() => {
+          if (rooms.has(live.room.code) && !live.hostClaimed) close(live);
+        }, UNCLAIMED_MS);
+      } else {
+        armIdle(live);
+        live.screenTimer = setTimeout(() => {
+          if (!rooms.has(live.room.code) || live.screenConnected) return;
+          live.room = { ...live.room, phase: "closed", closed: { reason: "screenClosed" } };
+          close(live);
+        }, graceMs);
+        for (const seat of live.seats.values()) {
+          live.leaveTimers.set(
+            seat.playerId,
+            setTimeout(() => {
+              live.leaveTimers.delete(seat.playerId);
+              if (!rooms.has(live.room.code)) return;
+              const current = live.seats.get(seat.playerId);
+              if (current?.connected) return;
+              dispatchLive(live, seat.playerId, { type: "leave", playerId: seat.playerId });
+            }, graceMs),
+          );
+        }
+        if (live.room.phase === "cheer") {
+          live.cheerTimer = setTimeout(() => {
+            const host = live.room.players.find((p) => p.isHost);
+            if (host && live.room.phase === "cheer") dispatchLive(live, host.id, { type: "endCheer" });
+          }, CHEER_MS);
+        }
+      }
+    }
+  }
 }
 
 function validateTake(live: LiveRoom, actorId: string, action: Extract<Action, { type: "submitTake" }>): string | null {

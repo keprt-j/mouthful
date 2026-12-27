@@ -46,10 +46,24 @@ describe("Room", () => {
     expect(expectError(room, "p9", { type: "join", playerId: "p9", name: "P9" })).toMatch(/full/);
   });
 
-  test("when any Player leaves, the Room closes and names who left", () => {
+  test("when a Player leaves, the Room stays open", () => {
     const room = run(assignedRoom(), "p", { type: "leave", playerId: "p" });
+    expect(room.phase).toBe("assign");
+    expect(room.players.map((p) => p.name)).toEqual(["Host"]);
+    expect(room.assignments.b).toBeNull();
+  });
+
+  test("when the Host leaves, the next Player becomes the Host", () => {
+    let room = createRoom("WXYZ", { id: "h", name: "Host" });
+    room = run(room, "p", { type: "join", playerId: "p", name: "Pal" });
+    room = run(room, "h", { type: "leave", playerId: "h" });
+    expect(room.phase).toBe("lobby");
+    expect(room.players).toEqual([{ id: "p", name: "Pal", isHost: true, cheers: 0 }]);
+  });
+
+  test("when the last Player leaves, the Room closes", () => {
+    const room = run(createRoom("WXYZ", { id: "h", name: "Host" }), "h", { type: "leave", playerId: "h" });
     expect(room.phase).toBe("closed");
-    expect(room.closed).toEqual({ reason: "playerLeft", leftPlayerName: "Pal" });
   });
 
   test("the Host can remove a Player and the Room stays open", () => {

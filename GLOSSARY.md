@@ -5,7 +5,7 @@ A free, browser-based party game where friends voice the characters in a muted v
 ## Session
 
 **Room**:
-One party session, with one Host Screen and the Players connected to it. A Room ends when any Player leaves; the Host can reopen it with a new Room Code. The Host can remove a Player without ending the Room.
+One party session, with one Host Screen and the Players connected to it. A Player can leave without ending the Room. If the Host leaves, the next Player becomes the Host. The Room ends when the last Player leaves, the Host closes it, or the Host Screen stays gone.
 _Avoid_: Lobby, party, match, server
 
 **Room Code**:

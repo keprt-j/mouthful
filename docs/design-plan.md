@@ -43,8 +43,8 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 
 - Players join with a display name and a Room Code. No accounts.
 - The Host plays like everyone else and controls the Room from their own device. "Play on this device" lets the Host Screen's computer also be a Player.
-- If any Player leaves, the Room closes. The Host can reopen it with a new Room Code.
-- The Host can remove a Player. That does not close the Room. Their Roles go back to the original audio, and they cannot rejoin with the same seat.
+- A Player can leave without ending the Room. Their Roles go back to the original audio. If the Host leaves, the next Player becomes the Host. The Room ends when the last Player leaves, the Host closes it, or the Host Screen stays gone.
+- The Host can remove a Player. That does not close the Room. A removed Player cannot rejoin that Room from the same seat, or from the same address unless someone still in the Room shares that address.
 - On joining, each Player does an automatic beep test to measure their microphone delay, with a manual slider to adjust it. The delay is saved with each Take.
 - Finished Dubs can be replayed during the Room and downloaded as an MP4 from the Host Screen.
 

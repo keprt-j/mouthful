@@ -80,6 +80,15 @@ export default function Home() {
         <FilmIcon className="icon-s" aria-hidden="true" />
         My Clips
       </a>
+      <p className="muted small">
+        <a className="quiet-link" href="/rules">
+          Rules
+        </a>
+        {" · "}
+        <a className="quiet-link" href="/privacy">
+          Privacy
+        </a>
+      </p>
     </main>
   );
 }

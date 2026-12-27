@@ -72,7 +72,7 @@ describe("live Room", () => {
     expect(again.reconnected).toBe(true);
   });
 
-  test("a seat that stays gone past grace closes the Room", () => {
+  test("a seat that stays gone past grace leaves, and the Room stays open", () => {
     vi.useFakeTimers();
     const rooms = service(1000);
     const { code, hostKey } = rooms.create();
@@ -81,7 +81,7 @@ describe("live Room", () => {
     if (!pal.ok) throw new Error(pal.error);
     rooms.drop(code, { playerId: pal.playerId, isScreen: false }, []);
     vi.advanceTimersByTime(1000);
-    expect(rooms.snapshot(code)).toBeUndefined();
+    expect(rooms.snapshot(code)!.room.players.map((p) => p.name)).toEqual(["Host"]);
   });
 
   test("a Host Screen attaches with the Host key and closes the Room if it stays gone", () => {
@@ -226,6 +226,32 @@ describe("live Room", () => {
     expect(rooms.snapshot(code)!.room.players.map((p) => p.name)).toEqual(["Host"]);
     expect(rooms.reconnect(code, pal.playerKey)).toBeNull();
     expect(rooms.join(code, "Pal", pal.playerKey)).toMatchObject({ ok: false, error: expect.stringMatching(/removed/) });
+    expect(rooms.join(code, "Pal", undefined, "203.0.113.8")).toMatchObject({ ok: true });
+  });
+
+  test("a removed Player cannot rejoin from the same address after clearing their seat", () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host", undefined, "203.0.113.1");
+    if (!host.ok) throw new Error(host.error);
+    const pal = rooms.join(code, "Pal", undefined, "203.0.113.8");
+    if (!pal.ok) throw new Error(pal.error);
+    expect(rooms.dispatch(code, host.playerId, { type: "removePlayer", playerId: pal.playerId })).toBeNull();
+    expect(rooms.join(code, "Pal", undefined, "203.0.113.8")).toMatchObject({ ok: false, error: expect.stringMatching(/removed/) });
+  });
+
+  test("an open Room is still there after the server starts again", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mouthful-save-"));
+    dirs.push(root);
+    const opts = { takesDir: path.join(root, "takes"), mediaDir: path.join(root, "media"), graceMs: 60_000 };
+    const first = createRoomService(opts);
+    const { code, hostKey } = first.create();
+    const host = first.claimHost(code, hostKey, "Host");
+    if (!host.ok) throw new Error(host.error);
+    first.save();
+    const second = createRoomService(opts);
+    expect(second.snapshot(code)!.room.players.map((p) => p.name)).toEqual(["Host"]);
+    expect(second.reconnect(code, host.playerKey)?.ok).toBe(true);
   });
 
   test("media can be read with a seat key or the Host key, not with a stranger key", () => {

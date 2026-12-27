@@ -17,7 +17,7 @@ import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/serv
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
-const DATA = path.resolve(".data");
+const DATA = path.resolve(process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.DATA_DIR || ".data");
 
 interface Client {
   ws: WebSocket;
@@ -411,7 +411,7 @@ app.prepare().then(() => {
         }
 
         if (msg.hostKey !== undefined) {
-          const claimed = service.claimHost(roomCode, String(msg.hostKey), name, playerKey || undefined);
+          const claimed = service.claimHost(roomCode, String(msg.hostKey), name, playerKey || undefined, ip);
           if (!claimed.ok) return send(ws, { type: "error", error: claimed.error });
           code = roomCode;
           client = { ws, playerId: claimed.playerId, isScreen: false };
@@ -425,7 +425,7 @@ app.prepare().then(() => {
           return;
         }
 
-        const joined = service.join(roomCode, name, playerKey || undefined);
+        const joined = service.join(roomCode, name, playerKey || undefined, ip);
         if (!joined.ok) return send(ws, { type: "error", error: joined.error });
         code = roomCode;
         client = { ws, playerId: joined.playerId, isScreen: false };
@@ -481,4 +481,10 @@ app.prepare().then(() => {
 
   server.listen(port, () => console.log(`Mouthful ready on http://localhost:${port}`));
   server.on("close", () => clearInterval(beat));
+  const stop = () => {
+    service.save();
+    server.close();
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
 });

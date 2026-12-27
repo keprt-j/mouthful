@@ -33,8 +33,9 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 `railway.json` holds the settings. In Railway, make a project from the GitHub repo, then use Settings, Networking, Generate Domain, and redeploy once so link previews use that address. For a custom domain, also set `NEXT_PUBLIC_SITE_URL`, such as `https://example.com`.
 
 - Keep one replica. Rooms live in that server's memory.
+- Attach a volume to the service and mount it at `/app/.data`. Room videos, Takes, and open Rooms are stored there, so a deploy does not wipe them. On the Free plan that volume is 0.5 GB.
 - The Free plan sleeps after 5 to 10 minutes with nobody connected. An open Room keeps it awake, because the server pings every device.
-- A new deploy or restart ends every open Room, so deploy when nobody is playing.
+- With the volume attached, a deploy keeps open Rooms. Players reconnect on their own. Without the volume, a deploy still ends every open Room.
 - Railway provides HTTPS, which phones need for the microphone.
 
 ## Project layout
@@ -47,7 +48,7 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 ## Prototype limits
 
 - Rooms live in memory and Takes on local disk, so this runs on one machine. `docs/adr/0007-one-server-on-railway.md` explains why.
-- A dropped socket has 20 seconds to reconnect to the same seat. After that, leaving still closes the Room.
+- A dropped socket has 20 seconds to reconnect to the same seat. After that, that Player leaves and the Room stays open.
 - The Host can remove a Player without closing the Room. A Room holds at most 8 uploaded videos, and 400 MB of those videos together. Too many wrong Room Codes from one address are refused for a few minutes.
 - A downloaded Clip that gets re-encoded, as some chat apps do, loses its script and becomes an ordinary video.
 - A YouTube Clip plays in YouTube's player. Videos that disable embedding will not start. There is no original waveform and no Dub download.

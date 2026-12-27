@@ -174,15 +174,14 @@ export function apply(room: Room, actorId: string, action: Action): Result {
     case "leave": {
       const leaver = room.players.find((p) => p.id === action.playerId);
       if (!leaver) return { ok: true, room };
-      return {
-        ok: true,
-        room: {
-          ...room,
-          phase: "closed",
-          players: room.players.filter((p) => p.id !== action.playerId),
-          closed: { reason: "playerLeft", leftPlayerName: leaver.name },
-        },
-      };
+      let next = withoutPlayer(room, leaver.id);
+      if (next.players.length === 0) {
+        return { ok: true, room: { ...next, phase: "closed", closed: { reason: "playerLeft", leftPlayerName: leaver.name } } };
+      }
+      if (leaver.isHost) {
+        next = { ...next, players: next.players.map((p, i) => ({ ...p, isHost: i === 0 })) };
+      }
+      return { ok: true, room: next };
     }
 
     case "closeRoom":

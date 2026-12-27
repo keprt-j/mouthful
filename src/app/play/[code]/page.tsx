@@ -145,7 +145,7 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
   if (!me) {
     return (
       <Notice title="You're out of this Room">
-        <p className="muted">The Host removed you. The Room is still open for everyone else.</p>
+        <p className="muted">You're no longer in this Room. It stays open for everyone else.</p>
         <LinkButton href="/" look="main">
           Back to start
         </LinkButton>
@@ -178,7 +178,7 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
           label: "Leave Room",
           icon: ArrowRightStartOnRectangleIcon,
           danger: true,
-          onSelect: () => undoable("Leaving. This closes the Room for everyone", () => send({ type: "leave", playerId: youId })),
+          onSelect: () => undoable("Leaving the Room", () => send({ type: "leave", playerId: youId })),
         },
   ];
 
