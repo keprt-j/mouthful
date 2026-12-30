@@ -47,7 +47,8 @@ export function Segmented<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { id: T; label: string }[];
+  /** `swatch` puts a dot of that color before the label. */
+  options: { id: T; label: string; swatch?: string }[];
   onChange: (id: T) => void;
 }) {
   const id = useId();
@@ -56,7 +57,10 @@ export function Segmented<T extends string>({
       {options.map((o) => (
         <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => o.id !== value && onChange(o.id)}>
           {o.id === value && <motion.span layoutId={`${id}-pill`} className="segmented-pill" transition={spring} />}
-          <span>{o.label}</span>
+          <span>
+            {o.swatch && <i className="dot segmented-dot" style={{ background: o.swatch }} aria-hidden="true" />}
+            {o.label}
+          </span>
         </button>
       ))}
     </div>

@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { scriptOf } from "../game/script";
 import type { Clip, Take } from "../game/types";
+import { readAvatar } from "../lib/avatarLook";
 import { isLook, NAME_MAX, NAME_MIN, nameFits, tidyName, type Persona } from "../lib/accountName";
 
 export const MAX_ACCOUNT_CLIPS = 300;
@@ -147,10 +148,12 @@ export function createAccountService(store: AccountStore) {
     person: (token: string) => (token ? store.person(token) : Promise.resolve(null)),
 
     /** The name and avatar somebody picks for themselves. */
-    async setPersona(id: string, name: unknown, look: unknown): Promise<Done> {
+    async setPersona(id: string, name: unknown, look: unknown, shaped?: unknown): Promise<Done> {
       if (typeof name !== "string" || !nameFits(name)) return fail(`Names are ${NAME_MIN} to ${NAME_MAX} characters.`);
       if (!isLook(look)) return fail("That isn't an avatar.");
-      await store.setPersona(id, { name: tidyName(name), look });
+      const avatar = shaped == null ? null : readAvatar(shaped);
+      if (shaped != null && !avatar) return fail("That isn't an avatar.");
+      await store.setPersona(id, { name: tidyName(name), look, ...(avatar && { avatar }) });
       return { ok: true };
     },
 

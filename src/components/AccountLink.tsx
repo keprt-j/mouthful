@@ -12,7 +12,7 @@ export function AccountLink() {
   if (account.state === "in") {
     return (
       <a className="icon-btn account-link is-in" href="/account" aria-label={`Your account, ${account.name}`}>
-        <Avatar look={account.look} />
+        <Avatar look={account.look} avatar={account.avatar} />
       </a>
     );
   }

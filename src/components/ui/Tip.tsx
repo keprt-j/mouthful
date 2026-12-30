@@ -1,7 +1,8 @@
 "use client";
 
+import { ArrowPathIcon } from "@heroicons/react/24/solid";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { IconType } from "./Button";
 import { leaveFast } from "./motionPresets";
 
@@ -58,5 +59,36 @@ export function IconButton({
         )}
       </AnimatePresence>
     </span>
+  );
+}
+
+const Turns = createContext(0);
+
+function TurningArrows(props: React.SVGProps<SVGSVGElement>) {
+  const turns = useContext(Turns);
+  return (
+    <span className="turn">
+      <motion.span initial={false} animate={{ rotate: turns * 360 }} transition={{ type: "spring", visualDuration: 0.45, bounce: 0.3 }}>
+        <ArrowPathIcon {...props} />
+      </motion.span>
+    </span>
+  );
+}
+
+/** Two arrows that wind back a little under the pointer, and spin a full turn on every press. */
+export function ShuffleButton({ label, onShuffle }: { label: string; onShuffle: () => void }) {
+  const [turns, setTurns] = useState(0);
+  return (
+    <Turns.Provider value={turns}>
+      <IconButton
+        label={label}
+        icon={TurningArrows}
+        className="shuffle"
+        onClick={() => {
+          setTurns((n) => n + 1);
+          onShuffle();
+        }}
+      />
+    </Turns.Provider>
   );
 }

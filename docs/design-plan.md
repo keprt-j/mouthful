@@ -22,7 +22,7 @@ Film noir, after [synchronized.studio](https://synchronized.studio/). Chosen by 
 - Highlights reach past the words. Button text never wraps. Focus always shows.
 - High-contrast serif (Bodoni Moda) for the name and headings, condensed sans (Barlow Condensed) for everything else.
 - "Mouthful" is one word: no dash, no symbol inside it. On the home page fine lines cut through its letters, and red and amber liquid (React Bits MetaBalls) moves behind them.
-- People get an avatar cut from the same liquid, never an initial or an uploaded picture.
+- People get an avatar cut from the same liquid, never an initial or an uploaded picture. An Account's avatar can take any two colors its owner picks.
 - Video sits in a double-line frame. Stills are black and white.
 - Colour belongs to voices: red for the original line and recording, amber for a Take. Role colours appear only as thin marks.
 - Icons are Heroicons (solid).

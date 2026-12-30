@@ -254,7 +254,7 @@ async function handleAccounts(req: IncomingMessage, res: ServerResponse, url: UR
   }
   if (route === "PATCH /api/account") {
     const body = await readJson(req);
-    const done = await people.setPersona(person.id, body.name, body.look);
+    const done = await people.setPersona(person.id, body.name, body.look, body.avatar);
     return json(res, done.ok ? 200 : 400, done), true;
   }
   if (route === "GET /api/account/clips") return json(res, 200, { clips: await people.clips(person.id) }), true;

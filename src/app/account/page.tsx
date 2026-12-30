@@ -5,6 +5,7 @@ import { IconBrandDiscordFilled, IconBrandGoogleFilled } from "@tabler/icons-rea
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
+import { AvatarStudio } from "@/components/AvatarStudio";
 import { ClipArt } from "@/components/Clips";
 import { BigName, PersonaForm } from "@/components/Persona";
 import { ConfirmField } from "@/components/ui/bits";
@@ -47,9 +48,12 @@ export default function AccountPage() {
     else if (account.state === "out") setNaming(false);
   }, [unnamed, account.state]);
 
-  // The one-time sign-in code has done its job, so it shouldn't stay in the address or the history.
+  // Drop leftover error text from the address. Leave `code` until the session has used it.
   useEffect(() => {
-    if (account.state !== "loading" && location.search) history.replaceState(null, "", location.pathname);
+    if (account.state === "loading") return;
+    const q = new URLSearchParams(location.search);
+    if (q.has("code")) return;
+    if (location.search || location.hash) history.replaceState(null, "", location.pathname);
   }, [account.state]);
 
   return (
@@ -167,7 +171,7 @@ function PickName({ account, onSaved }: { account: SignedIn; onSaved: () => void
         <div>
           <h2>You're in. What should we call you?</h2>
           <p className="muted">
-            This is your name on Mouthful, not the one from {account.services[0] ?? "your sign-in"}. Press the shape to change your avatar.
+            This is your name on Mouthful, not the one from {account.services[0] ?? "your sign-in"}. Shape your avatar and pick its colors, or shuffle for a new one.
           </p>
         </div>
         <PersonaForm start={start} saveLabel="Save and continue" onSaved={onSaved} />
@@ -180,6 +184,7 @@ function PickName({ account, onSaved }: { account: SignedIn; onSaved: () => void
 function Profile({ account, fresh }: { account: SignedIn; fresh: boolean }) {
   const { toast } = useToasts();
   const [editing, setEditing] = useState(false);
+  const [shaping, setShaping] = useState(false);
   const [changes, setChanges] = useState(fresh ? 1 : 0);
   const pencil = useRef<HTMLSpanElement>(null);
   const stop = useCallback(() => {
@@ -187,7 +192,23 @@ function Profile({ account, fresh }: { account: SignedIn; fresh: boolean }) {
     // Put the keyboard back where it was.
     requestAnimationFrame(() => pencil.current?.querySelector("button")?.focus({ preventScroll: true }));
   }, []);
-  const before = { name: account.name, look: account.look };
+  const before: Persona = { name: account.name, look: account.look, ...(account.avatar && { avatar: account.avatar }) };
+  const changed = (now: Persona) => {
+    setChanges((n) => n + 1);
+    toast({
+      text: now.name === before.name ? "Avatar changed" : `You're now ${now.name}`,
+      tone: "good",
+      ms: 7000,
+      action: {
+        label: "Undo",
+        run: () =>
+          void savePersona(before).then(
+            () => setChanges((n) => n + 1),
+            () => toast({ text: "Couldn't change it back. Try again.", tone: "bad" }),
+          ),
+      },
+    });
+  };
 
   if (editing) {
     return (
@@ -196,30 +217,46 @@ function Profile({ account, fresh }: { account: SignedIn; fresh: boolean }) {
         saveLabel="Save"
         onCancel={stop}
         onSaved={(now) => {
-          setChanges((n) => n + 1);
           stop();
-          toast({
-            text: now.name === before.name ? "Avatar changed" : `You're now ${now.name}`,
-            tone: "good",
-            ms: 7000,
-            action: {
-              label: "Undo",
-              run: () =>
-                void savePersona(before).then(
-                  () => setChanges((n) => n + 1),
-                  () => toast({ text: "Couldn't change it back. Try again.", tone: "bad" }),
-                ),
-            },
-          });
+          changed(now);
         }}
       />
     );
   }
   return (
     <section className="persona">
-      <button type="button" className="persona-look" onClick={() => setEditing(true)} aria-label="Change your name and avatar">
-        <Avatar look={account.look} />
+      <button type="button" className="persona-look is-picking" onClick={() => setShaping(true)} aria-label="Customize avatar">
+        <Avatar look={account.look} avatar={account.avatar} />
+        <span className="persona-look-word" aria-hidden="true">
+          Customize
+        </span>
       </button>
+      <AvatarStudio
+        open={shaping}
+        look={account.look}
+        avatar={account.avatar}
+        doneLabel="Save avatar"
+        saves
+        onClose={() => setShaping(false)}
+        onDone={async (avatar) => {
+          if (!avatar) {
+            setShaping(false);
+            return false;
+          }
+          const now = { ...before, avatar };
+          try {
+            await savePersona(now);
+          } catch (err) {
+            toast({ text: err instanceof Error ? err.message : "Couldn't save your avatar. Try again.", tone: "bad" });
+            return false;
+          }
+          // Long enough to see the check.
+          window.setTimeout(() => {
+            setShaping(false);
+            changed(now);
+          }, 420);
+        }}
+      />
       <div className="persona-body">
         <span className="persona-name">
           <BigName key={`${account.name}-${changes}`} name={account.name} roll={changes > 0} />

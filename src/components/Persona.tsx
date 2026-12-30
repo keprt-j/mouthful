@@ -1,11 +1,13 @@
 "use client";
 
-import { CheckIcon } from "@heroicons/react/24/solid";
+import { ArrowPathIcon, CheckIcon, SwatchIcon } from "@heroicons/react/24/solid";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { savePersona } from "@/lib/account";
 import { NAME_MAX, NAME_MIN, nameFits, nameLength, tidyName, type Persona } from "@/lib/accountName";
+import { sameAvatar, shuffleColors, shuffleShape } from "@/lib/avatarLook";
 import { Avatar } from "./Avatar";
+import { AvatarStudio } from "./AvatarStudio";
 import { ActionButton, Button } from "./ui/Button";
 import { Odometer } from "./ui/bits";
 import { settle } from "./ui/motionPresets";
@@ -41,7 +43,7 @@ export function BigName({ name, roll }: { name: string; roll?: boolean }) {
   );
 }
 
-/** Type a name, roll an avatar, and see both as they'll look before saving. */
+/** Type a name, shape an avatar, and see both as they'll look before saving. */
 export function PersonaForm({
   start,
   saveLabel,
@@ -56,6 +58,8 @@ export function PersonaForm({
   const { toast } = useToasts();
   const [name, setName] = useState(start.name);
   const [look, setLook] = useState(start.look);
+  const [avatar, setAvatar] = useState(start.avatar);
+  const [shaping, setShaping] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // On a phone, focus would throw the keyboard over a page they haven't read yet.
@@ -72,11 +76,8 @@ export function PersonaForm({
         if (e.key === "Escape" && onCancel) onCancel();
       }}
     >
-      <button type="button" className="persona-look is-picking" onClick={() => setLook(Math.floor(Math.random() * 0xffffffff))} aria-label="Shuffle avatar">
-        <Avatar look={look} />
-        <span className="persona-look-word" aria-hidden="true">
-          Shuffle
-        </span>
+      <button type="button" className="persona-look" onClick={() => setShaping(true)} aria-label="Customize avatar" tabIndex={-1} aria-hidden="true">
+        <Avatar look={look} avatar={avatar} />
       </button>
       <div className="persona-body">
         <input
@@ -108,14 +109,33 @@ export function PersonaForm({
           </span>
         </p>
       </div>
+      <div className="persona-tools row">
+        <Button icon={SwatchIcon} onClick={() => setShaping(true)}>
+          Customize avatar
+        </Button>
+        <Button look="plain" icon={ArrowPathIcon} aria-label="Shuffle avatar" onClick={() => (avatar ? setAvatar({ ...shuffleShape(), colors: shuffleColors() }) : setLook(Math.floor(Math.random() * 0xffffffff)))}>
+          Shuffle
+        </Button>
+      </div>
+      <AvatarStudio
+        open={shaping}
+        look={look}
+        avatar={avatar}
+        doneLabel="Use this avatar"
+        onClose={() => setShaping(false)}
+        onDone={(next) => {
+          if (next) setAvatar(next);
+          setShaping(false);
+        }}
+      />
       <div className="persona-actions">
         <ActionButton
           type="submit"
           disabled={!ok}
           busyLabel="Saving"
           onAction={async () => {
-            const next = { name: tidyName(name), look };
-            if (onCancel && next.name === start.name && next.look === start.look) {
+            const next: Persona = { name: tidyName(name), look, ...(avatar && { avatar }) };
+            if (onCancel && next.name === start.name && next.look === start.look && sameAvatar(avatar, start.avatar)) {
               onCancel();
               return false;
             }

@@ -1,4 +1,5 @@
 import type { User } from "@supabase/supabase-js";
+import { readAvatar, type CustomAvatar } from "./avatarLook";
 
 type Signed = Pick<User, "user_metadata" | "identities"> & { id?: string; app_metadata?: Record<string, unknown> };
 
@@ -10,6 +11,8 @@ export interface Persona {
   name: string;
   /** Decides the avatar's shape. */
   look: number;
+  /** Shaped by hand. When it's here, it shows instead of the shape `look` gives. */
+  avatar?: CustomAvatar;
 }
 
 /** Accept messy input: odd spacing and invisible characters go, the rest stays as typed. */
@@ -35,7 +38,8 @@ export const isLook = (n: unknown): n is number => typeof n === "number" && Numb
 export function personaOf(user: Signed): Persona | null {
   const saved = user.app_metadata?.mouthful as Partial<Persona> | undefined;
   if (typeof saved?.name !== "string" || !nameFits(saved.name)) return null;
-  return { name: tidyName(saved.name), look: isLook(saved.look) ? saved.look : lookOf(user.id ?? "") };
+  const avatar = readAvatar(saved.avatar);
+  return { name: tidyName(saved.name), look: isLook(saved.look) ? saved.look : lookOf(user.id ?? ""), ...(avatar && { avatar }) };
 }
 
 const nameIn = (about: Record<string, unknown> | undefined) =>

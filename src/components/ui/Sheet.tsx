@@ -31,6 +31,8 @@ interface SheetProps {
   footer?: ReactNode;
   /** The content brings its own entrance (a card growing into the page), so the panel only fades. */
   shared?: boolean;
+  /** Room for two columns of controls. */
+  wide?: boolean;
 }
 
 /** A panel over a dimmed page. Drag the top down, or flick it, to close. */
@@ -41,7 +43,7 @@ export function Sheet(props: SheetProps) {
   return createPortal(<AnimatePresence>{props.open && <Panel key="sheet" {...props} />}</AnimatePresence>, document.body);
 }
 
-function Panel({ onClose, title, children, footer, shared }: SheetProps) {
+function Panel({ onClose, title, children, footer, shared, wide }: SheetProps) {
   const drag = useDragControls();
   const panel = useRef<HTMLDivElement>(null);
   const [start] = useState(fromPress);
@@ -85,7 +87,7 @@ function Panel({ onClose, title, children, footer, shared }: SheetProps) {
       <div className="scrim" onClick={onClose} />
       <motion.div
         ref={panel}
-        className="sheet"
+        className={wide ? "sheet sheet-wide" : "sheet"}
         role="dialog"
         aria-modal="true"
         aria-label={title}

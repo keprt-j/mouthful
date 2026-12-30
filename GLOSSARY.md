@@ -37,7 +37,7 @@ The name a person picks after their first sign-in, 2 to 20 characters, and can c
 _Avoid_: Username, handle
 
 **Avatar**:
-The red and amber shape that stands for a person. Made from a number, so nobody uploads a picture. An Account's can be changed; a Player's is set by their seat in the Room. Roles have portraits instead.
+The liquid shape that stands for a person. Nobody uploads a picture. An Account's can be shaped by hand from three points and two colors; a Player's is red and amber, set by their seat in the Room. Roles have portraits instead.
 _Avoid_: Profile picture, icon, initial
 
 ## Dubbing

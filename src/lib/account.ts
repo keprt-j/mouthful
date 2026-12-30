@@ -4,6 +4,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { useSyncExternalStore } from "react";
 import type { Room } from "@/game/types";
 import { accountName, accountServices, lookOf, personaOf, type Persona } from "./accountName";
+import type { CustomAvatar } from "./avatarLook";
 import { rememberName } from "./mediaSession";
 
 /**
@@ -25,6 +26,7 @@ export type Account =
       name: string;
       /** Decides the avatar's shape. */
       look: number;
+      avatar?: CustomAvatar;
       /** False until they've picked a name here, so the name is still the one Google or Discord gave. */
       picked: boolean;
       services: string[];
@@ -46,7 +48,7 @@ function set(next: Account) {
 
 function adopt(user: User | undefined) {
   if (!user) return set({ state: "out" });
-  set({ state: "in", id: user.id, name: accountName(user), look: personaOf(user)?.look ?? lookOf(user.id), picked: Boolean(personaOf(user)), services: accountServices(user) });
+  set({ state: "in", id: user.id, name: accountName(user), look: personaOf(user)?.look ?? lookOf(user.id), avatar: personaOf(user)?.avatar, picked: Boolean(personaOf(user)), services: accountServices(user) });
 }
 
 async function config(): Promise<{ url?: string; key?: string }> {
@@ -60,7 +62,7 @@ function connect(): Promise<SupabaseClient | null> {
     const { url, key } = await config();
     if (!url || !key) return null;
     const { createClient } = await import("@supabase/supabase-js");
-    const made = createClient(url, key, { auth: { flowType: "pkce", storageKey: SESSION } });
+    const made = createClient(url, key, { auth: { flowType: "pkce", storageKey: SESSION, detectSessionInUrl: false } });
     // Signing in or out in another tab lands here too.
     made.auth.onAuthStateChange((event, session) => {
       if (event === "INITIAL_SESSION") return;
@@ -89,13 +91,19 @@ async function upToDate(supabase: SupabaseClient, user: User): Promise<User> {
 async function start() {
   const q = new URLSearchParams(location.search);
   const refused = q.get("error_description") ?? new URLSearchParams(location.hash.slice(1)).get("error_description");
+  const code = q.get("code");
   try {
-    if (localStorage.getItem(SESSION) || q.has("code")) {
+    if (localStorage.getItem(SESSION) || code) {
       const supabase = await connect();
       if (!supabase) return set({ state: "off" });
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code);
+        history.replaceState(null, "", location.pathname);
+        if (error) return set({ state: "out", problem: "Sign-in didn't finish. Try again." });
+      }
       const { data } = await supabase.auth.getSession();
       if (data.session) adopt(await upToDate(supabase, data.session.user));
-      else set({ state: "out", problem: q.has("code") ? "Sign-in didn't finish. Try again." : undefined });
+      else set({ state: "out", problem: code ? "Sign-in didn't finish. Try again." : undefined });
       return;
     }
     set((await config()).url ? { state: "out", problem: refused ? "Sign-in was cancelled or refused. Try again." : undefined } : { state: "off" });
@@ -172,7 +180,7 @@ export async function accountFetch<T>(path: string, init: { method?: string; bod
 export async function savePersona(persona: Persona): Promise<void> {
   await accountFetch("/api/account", { method: "PATCH", body: persona });
   rememberName(persona.name);
-  if (account.state === "in") set({ ...account, ...persona, picked: true });
+  if (account.state === "in") set({ ...account, ...persona, avatar: persona.avatar, picked: true });
   // The saved session still carries the old name until it's renewed.
   await (await connect())?.auth.refreshSession().catch(() => {});
 }

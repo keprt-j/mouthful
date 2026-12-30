@@ -158,3 +158,13 @@ test("deleting an account removes its Clips and the Dubs only it kept", async ()
   expect([...files.keys()].every((path) => path.startsWith("dub-2/"))).toBe(true);
   expect(await accounts.openDub("bo", "dub-2")).not.toBeNull();
 });
+
+test("a hand-made avatar is checked before it's saved", async () => {
+  const { store } = createMemoryAccountStore();
+  const saved: unknown[] = [];
+  const accounts = createAccountService({ ...store, setPersona: async (_, persona) => void saved.push(persona) });
+  const avatar = { points: [{ x: 30, y: 40, tone: 1 }, { x: 60, y: 30, tone: 0 }, { x: 55, y: 70, tone: 1 }], colors: ["#2ec4b6", "#4d8dff"], fullness: 50, blend: 50 };
+  expect(await accounts.setPersona("ada", "Ada", 7, avatar)).toEqual({ ok: true });
+  expect(await accounts.setPersona("ada", "Ada", 7, { ...avatar, colors: ["red"] })).toMatchObject({ ok: false });
+  expect(saved).toEqual([{ name: "Ada", look: 7, avatar }]);
+});
