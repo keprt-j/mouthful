@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { pageMeta } from "@/lib/pageMeta";
 
-export const metadata: Metadata = { title: "Rules" };
+export const metadata: Metadata = pageMeta({ title: "Rules", text: "What stays, what goes, and where to report a problem.", path: "/rules" });
 
 export default function RulesPage() {
   return (
-    <main className="notice">
+    <main className="notice doc">
       <p>
-        <Link href="/">Mouthful</Link>
+        <a href="/">Mouthful</a>
       </p>
       <h1>Rules</h1>
       <p className="muted">A short note on what stays, what goes, and where to report a problem.</p>
@@ -15,9 +15,9 @@ export default function RulesPage() {
         <h2>What you bring</h2>
         <p>Only use a video you have the right to use. A YouTube Clip plays from YouTube. A video file is uploaded to the Room for that game.</p>
         <h2>When a Room closes</h2>
-        <p>The Room's copy of a video, and everyone's Takes, are deleted when the Room closes. They are not kept for later.</p>
-        <h2>A downloaded Dub</h2>
-        <p>A saved Dub contains the other Players' voices. Ask them before you share it. Save it before the Room closes, because it cannot be made again after that.</p>
+        <p>The Room's copy of a video, and everyone's Takes, are deleted when the Room closes. The one exception is a Dub that someone in the Room keeps in their account, which saves the Takes but not the video file.</p>
+        <h2>Keeping a Dub</h2>
+        <p>A Dub you download or keep contains the other Players' voices. Ask them before you share it. Do it before the Room closes, because it cannot be made again after that. Anyone can take their voice out of a kept Dub, but not out of a video that was already downloaded.</p>
         <h2>Leaving and being removed</h2>
         <p>Leaving does not close the Room. The Host can remove a Player, and that Player cannot rejoin that Room.</p>
         <h2>Report a problem</h2>
@@ -26,7 +26,7 @@ export default function RulesPage() {
           <a href="https://github.com/keprt-j/mouthful/issues">the Mouthful GitHub page</a>. Say what happened and the Room Code if you have it. Do not post anyone's recording there.
         </p>
         <p>
-          <Link href="/privacy">Privacy</Link>
+          <a href="/privacy">Privacy</a>
         </p>
       </section>
     </main>

@@ -349,7 +349,7 @@ export function RecordView({
   const takeWave = mode === "recording" ? live : (savedWaves[line.id] ?? live);
   const canHear = shouldHearOriginal(heardLines.current.has(line.id), hasTake);
   const canMove = hasTake && mode !== "recording" && mode !== "saving";
-  const recLabel = mode === "recording" ? "Stop" : mode === "saving" ? "Saving" : mode === "listen" ? "Listen first" : hasTake ? "Record again" : "Record";
+  const recLabel = mode === "recording" ? "Recording. Stop" : mode === "saving" ? "Saving" : mode === "listen" ? "Listen first" : hasTake ? "Record again" : "Record";
 
   return (
     <section className="booth">

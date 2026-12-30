@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
+    "@supabase/supabase-js": "^2.121.0",
     "@tabler/icons-react": "^3.62.0",
     "mediabunny": "^1.66.8",
     "motion": "^15.0.3",

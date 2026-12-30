@@ -5,6 +5,8 @@ export interface StoredClip {
   /** Missing for a YouTube Clip; the picture plays from YouTube. */
   video?: Blob;
   stem?: Blob;
+  /** A video file Clip from the account whose video is on another device, so it can't be played here. */
+  elsewhere?: boolean;
 }
 
 export interface ClipLibrary {

@@ -29,7 +29,7 @@ import {
   useCancelRound,
   useRoomNews,
 } from "@/components/RoomParts";
-import { CodeLetters, Face, KeyGroups } from "@/components/ui/bits";
+import { CodeLetters, Face, Hang, KeyGroups } from "@/components/ui/bits";
 import { ActionButton, Button, LinkButton } from "@/components/ui/Button";
 import type { MenuItem } from "@/components/ui/Menu";
 import { settle } from "@/components/ui/motionPresets";
@@ -160,7 +160,7 @@ export default function HostScreen({ params }: { params: Promise<{ code: string 
     },
     { id: "key", label: "Show Host key", icon: KeyIcon, onSelect: () => setShowKey(true) },
     ...(room.phase !== "lobby" ? [{ id: "cancel", label: "Cancel this Round", icon: XCircleIcon, onSelect: cancelRound }] : []),
-    { id: "close", label: "Close Room", icon: ArrowRightStartOnRectangleIcon, danger: true, onSelect: () => setClosing(true) },
+    { id: "close", label: "Close Room for everyone", icon: ArrowRightStartOnRectangleIcon, danger: true, onSelect: () => setClosing(true) },
   ];
   const lastDub = room.phase === "lobby" ? room.lastDub : null;
   const lastClip = lastDub && clips.ready(lastDub.clip) ? clips.resolve(lastDub.clip) : null;
@@ -192,7 +192,10 @@ export default function HostScreen({ params }: { params: Promise<{ code: string 
         )}
         {room.phase === "record" && (
           <section className="stack watch-wait">
-            <h1>Voicing “{room.clip!.title}”</h1>
+            <h1 className="watch-title">
+              <small>Now voicing</small>
+              <Hang>{`“${room.clip!.title}”`}</Hang>
+            </h1>
             <p className="muted">The Dub plays here as soon as the last line is in.</p>
             <RoundProgress room={room} />
           </section>

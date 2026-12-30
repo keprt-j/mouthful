@@ -28,6 +28,18 @@ _Avoid_: User, contestant, guest
 One pass through a Clip: submit, begin, assign Roles, record, watch the Dub, then give Cheers.
 _Avoid_: Game
 
+**Account**:
+Optional. What a person signs in to so their Scripts follow them between devices and their Kept Dubs outlast the Room. A Player never needs one, and being signed in changes nothing inside a Room.
+_Avoid_: Profile, user, membership
+
+**Account name**:
+The name a person picks after their first sign-in, 2 to 20 characters, and can change any time. It replaces the one Google or Discord gave, survives later sign-ins, and fills in the display name for Rooms. Two people can have the same one.
+_Avoid_: Username, handle
+
+**Avatar**:
+The red and amber shape that stands for a person. Made from a number, so nobody uploads a picture. An Account's can be changed; a Player's is set by their seat in the Room. Roles have portraits instead.
+_Avoid_: Profile picture, icon, initial
+
 ## Dubbing
 
 **Clip**:
@@ -49,6 +61,10 @@ _Avoid_: Active line, selected line
 **Dub**:
 A Clip played back with the Players' Takes in place of the original voices.
 _Avoid_: Redub, result, cut
+
+**Kept Dub**:
+A Dub somebody saved to their Account before the Room closed: its Script, who voiced it, and their Takes, but never a video file. Only people who kept it can open it. Anyone whose voice is in it can take that voice out, which returns those lines to the original audio for everyone.
+_Avoid_: Saved Dub (that is the downloaded video), recording, history
 
 **Recording Mode**:
 The Room's rule for who records when. Any Player can change it before recording. **Together** (the default): every Player voices their own Roles at once, at their own pace. **In Turns**: the Room walks the Clip in story order, and the Player who holds that line's Role records it.
@@ -73,7 +89,7 @@ A Clip made from a video the Player already has. The edited video and the Script
 _Avoid_: Upload, custom clip
 
 **My Clips**:
-A Player's own Clips, saved in the browser they made them in and ready to submit in any Room they join from it. They stay until the Player deletes them or clears that browser's data.
+A person's own Clips, ready to submit in any Room. They are saved in the browser they were made in. Signing in also saves their Scripts to the Account, so a YouTube Clip works on every device, while a Video file Clip still needs the device that holds its video.
 _Avoid_: On this device, library
 
 **Clip file**:

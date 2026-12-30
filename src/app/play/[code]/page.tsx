@@ -23,6 +23,7 @@ import { use, useEffect, useState } from "react";
 import { ClipEditor } from "@/components/ClipEditor";
 import { ClipPicker } from "@/components/ClipWheel";
 import { ClipPreview, type ShelfItem } from "@/components/Clips";
+import { KeepDub } from "@/components/KeepDub";
 import { MicCheck, RecordView } from "@/components/RecordView";
 import {
   CloseRoomSheet,
@@ -173,7 +174,7 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
       : []),
     ...(inRound ? [{ id: "cancel", label: "Cancel this Round", icon: XCircleIcon, onSelect: cancelRound }] : []),
     me.isHost
-      ? { id: "close", label: "Close Room", icon: ArrowRightStartOnRectangleIcon, danger: true, onSelect: () => setClosing(true) }
+      ? { id: "close", label: "Close Room for everyone", icon: ArrowRightStartOnRectangleIcon, danger: true, onSelect: () => setClosing(true) }
       : {
           id: "leave",
           label: "Leave Room",
@@ -196,10 +197,7 @@ export default function PlayerPage({ params }: { params: Promise<{ code: string 
         <PlayerRow
           room={room}
           youId={youId}
-          onRemove={(playerId, name) => {
-            send({ type: "removePlayer", playerId });
-            toast({ text: `Removed ${name}` });
-          }}
+          onRemove={(playerId) => send({ type: "removePlayer", playerId })}
         />
       )}
       {waitingForClip && (
@@ -259,7 +257,9 @@ function AskName({ code, onJoin }: { code: string; onJoin: (name: string) => voi
 function LobbyView({ room, youId, playerKey, send }: { room: Room; youId: string; playerKey: string; send: Send }) {
   const me = room.players.find((p) => p.id === youId)!;
   const starter = useStarterClips();
-  const { mine, remove, restore, refresh } = useMyClips();
+  const { mine: all, remove, restore, refresh } = useMyClips();
+  // A Clip whose video is on another device can't be sent to the Room from here.
+  const mine = all.filter((entry) => !entry.elsewhere);
   const { toast } = useToasts();
   /** A saved Clip to edit, or "new" to make one. */
   const [editing, setEditing] = useState<StoredClip | "new" | null>(null);
@@ -371,15 +371,9 @@ function LobbyView({ room, youId, playerKey, send }: { room: Room; youId: string
       <PlayerRow
         room={room}
         youId={youId}
-        onRemove={
-          me.isHost
-            ? (playerId, name) => {
-                send({ type: "removePlayer", playerId });
-                toast({ text: `Removed ${name}` });
-              }
-            : undefined
-        }
+        onRemove={me.isHost ? (playerId) => send({ type: "removePlayer", playerId }) : undefined}
       />
+      <KeepDub room={room} youId={youId} playerKey={playerKey} />
       <div className="lobby-head">
         <h1>{me.isHost ? "Pick a Clip to begin" : "Suggest a Clip"}</h1>
         <ModePicker room={room} send={send} />
@@ -538,7 +532,7 @@ function CheerView({ room, youId, send }: { room: Room; youId: string; send: Sen
               <motion.span animate={picked ? { y: [0, 6, -34, 0], rotate: [0, 8, -18, 0], scale: [1, 0.9, 1.5, 1] } : {}} transition={{ duration: 0.55, ease: "easeOut" }}>
                 <HandThumbUpIcon className="icon-l" aria-hidden="true" />
               </motion.span>
-              Cheer {p.name}
+              <span className="cheer-name">Cheer {p.name}</span>
               {picked && <motion.i className="ring" aria-hidden="true" initial={{ scale: 0.7, opacity: 0.9 }} animate={{ scale: 1.5, opacity: 0 }} transition={{ ...settle, delay: 0.1 }} />}
             </motion.button>
           );

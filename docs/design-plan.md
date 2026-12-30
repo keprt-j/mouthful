@@ -8,8 +8,8 @@ A free, browser-based dubbing party game for 2–8 friends, inspired by The Choi
 
 ## Stack
 
-- Next.js on Vercel.
-- Supabase for Room state, real-time messages, and audio Takes.
+- Next.js and the Room server together on Railway (ADR 0007).
+- Supabase for signing in, saved Scripts and Kept Dubs (ADR 0008). Rooms don't depend on it.
 - Browser MediaRecorder with Opus audio for Takes.
 - No generative AI for voices, art, or music. Generative AI may help write code and translate. Non-generative tools are allowed.
 
@@ -17,9 +17,12 @@ A free, browser-based dubbing party game for 2–8 friends, inspired by The Choi
 
 Film noir, after [synchronized.studio](https://synchronized.studio/). Chosen by the project owner; don't replace it without asking.
 
-- Black ground, bone text, hairline rules, square corners.
+- Black ground, bone text, square corners. Every shade from black to bone shares one warm hue; only the lightness changes.
+- A line means you can press it or type in it. Groups sit on a slightly lighter shade instead of inside a box.
+- Highlights reach past the words. Button text never wraps. Focus always shows.
 - High-contrast serif (Bodoni Moda) for the name and headings, condensed sans (Barlow Condensed) for everything else.
-- "Mouthful" is one word: no dash, no symbol inside it. On the home page fine lines cut through its letters.
+- "Mouthful" is one word: no dash, no symbol inside it. On the home page fine lines cut through its letters, and red and amber liquid (React Bits MetaBalls) moves behind them.
+- People get an avatar cut from the same liquid, never an initial or an uploaded picture.
 - Video sits in a double-line frame. Stills are black and white.
 - Colour belongs to voices: red for the original line and recording, amber for a Take. Role colours appear only as thin marks.
 - Icons are Heroicons (solid).
@@ -41,7 +44,7 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 
 ## Rooms
 
-- Players join with a display name and a Room Code. No accounts.
+- Players join with a display name and a Room Code. An Account is optional and changes nothing inside a Room.
 - The Host plays like everyone else and controls the Room from their own device. "Play on this device" lets the Host Screen's computer also be a Player.
 - A Player can leave without ending the Room. Their Roles go back to the original audio. If the Host leaves, the next Player becomes the Host. The Room ends when the last Player leaves, the Host closes it, or the Host Screen stays gone.
 - The Host can remove a Player. That does not close the Room. A removed Player cannot rejoin that Room from the same seat, or from the same address unless someone still in the Room shares that address.
@@ -74,7 +77,8 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 ## Later phases
 
 1. Public Rooms: a Room list, quick play, and moderation (kick, ban, mute, report).
-2. Packs and the Workshop, with Supabase accounts. Players press Add to My Clips. YouTube Clips are ready to play, because only the Script is stored. Video file Clips show their size and download from wherever their maker keeps them. First features: search and filters, a required language and age rating, upvotes, reports, versions, and a check that YouTube videos still play. Accounts can also back up Scripts.
+2. Accounts: Scripts on every device and Kept Dubs (ADR 0008).
+3. Packs and the Workshop, for people with an Account. Players press Add to My Clips. YouTube Clips are ready to play, because only the Script is stored. Video file Clips show their size and download from wherever their maker keeps them. First features: search and filters, a required language and age rating, upvotes, reports, versions, and a check that YouTube videos still play.
 3. Streamer features: Twitch voting and viewer participation.
 4. Interface translations.
 

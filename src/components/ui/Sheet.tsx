@@ -14,10 +14,13 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", (e) => (lastPress = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
 }
 
+/** Where the last press landed, so what it opens can grow from there. */
+export const pressOrigin = () => ({ ...lastPress });
+
 /** On wide screens the panel starts small and part way back to the press. On phones it rises from the edge. */
 function fromPress() {
-  if (window.innerWidth <= 720) return { opacity: 0, y: 80 };
-  return { opacity: 0, scale: 0.8, x: (lastPress.x - window.innerWidth / 2) * 0.35, y: (lastPress.y - window.innerHeight / 2) * 0.35 };
+  if (window.innerWidth <= 720) return { y: 80 };
+  return { scale: 0.8, x: (lastPress.x - window.innerWidth / 2) * 0.35, y: (lastPress.y - window.innerHeight / 2) * 0.35 };
 }
 
 interface SheetProps {
@@ -77,14 +80,9 @@ function Panel({ onClose, title, children, footer, shared }: SheetProps) {
   }, []);
 
   return (
-    <div className="sheet-root">
-      <motion.div
-        className="scrim"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0, transition: leaveFast }}
-        onClick={onClose}
-      />
+    // The panel and the dim page behind it fade as one, so neither shows through the other.
+    <motion.div className="sheet-root" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: leaveFast }} transition={{ duration: 0.16 }}>
+      <div className="scrim" onClick={onClose} />
       <motion.div
         ref={panel}
         className="sheet"
@@ -92,9 +90,9 @@ function Panel({ onClose, title, children, footer, shared }: SheetProps) {
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        initial={shared ? { opacity: 0 } : start}
-        animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 120, transition: leaveFast }}
+        initial={shared ? false : start}
+        animate={{ x: 0, y: 0, scale: 1 }}
+        exit={{ y: 120, transition: leaveFast }}
         transition={spring}
         drag="y"
         dragListener={false}
@@ -113,6 +111,6 @@ function Panel({ onClose, title, children, footer, shared }: SheetProps) {
         <div className="sheet-body">{children}</div>
         {footer && <div className="sheet-foot">{footer}</div>}
       </motion.div>
-    </div>
+    </motion.div>
   );
 }

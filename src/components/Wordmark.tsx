@@ -1,9 +1,7 @@
-import Link from "next/link";
-
 /** Mouthful is one word. Large, it is cut through the letters with a fine line down each cut. */
 export function Wordmark({ size = "sm" }: { size?: "sm" | "lg" }) {
   return (
-    <Link href="/" className={`wordmark wordmark-${size}`} aria-label="Mouthful, back to start">
+    <a href="/" className={`wordmark wordmark-${size}`} aria-label="Mouthful, back to start">
       {size === "sm" ? (
         "Mouthful"
       ) : (
@@ -16,6 +14,6 @@ export function Wordmark({ size = "sm" }: { size?: "sm" | "lg" }) {
           <span className="wordmark-line" aria-hidden="true" />
         </>
       )}
-    </Link>
+    </a>
   );
 }

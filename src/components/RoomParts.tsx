@@ -5,9 +5,11 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { assignedLines, linesFor } from "@/game/room";
 import type { Action, Room } from "@/game/types";
+import { lookOf } from "@/lib/accountName";
 import { cleanRoomCode } from "@/lib/roomCode";
+import { Avatar } from "./Avatar";
 import { Button, useSlow } from "./ui/Button";
-import { CodeLetters, Face, Meter, Odometer, Segmented } from "./ui/bits";
+import { CodeLetters, ConfirmField, Meter, Odometer, Segmented } from "./ui/bits";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { cascade, cascadeItem, spring } from "./ui/motionPresets";
 import { Sheet } from "./ui/Sheet";
@@ -104,14 +106,31 @@ export function PlayerRow({
 }: {
   room: Room;
   youId?: string;
-  onRemove?: (playerId: string, name: string) => void;
+  onRemove?: (playerId: string) => void;
 }) {
+  const { undoable } = useToasts();
+  /** On their way out, until Undo runs out. */
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const here = useRef(room.players);
+  here.current = room.players;
+  function remove({ id, name }: Room["players"][number]) {
+    const settle = () => setLeaving((ids) => ids.filter((other) => other !== id));
+    setLeaving((ids) => [...ids, id]);
+    undoable(
+      `Removing ${name}`,
+      () => {
+        settle();
+        if (here.current.some((p) => p.id === id)) onRemove?.(id);
+      },
+      settle,
+    );
+  }
   const empty = Math.max(0, 2 - room.players.length);
   return (
     <motion.ul className="players" variants={cascade} initial="hidden" animate="shown" aria-label="Players">
       {room.players.map((p) => (
-        <motion.li key={p.id} layout className="player" variants={cascadeItem}>
-          <Face name={p.name} />
+        <motion.li key={p.id} layout className={`player${leaving.includes(p.id) ? " is-leaving" : ""}`} variants={cascadeItem}>
+          <Avatar look={lookOf(p.id)} />
           <span>
             <b>{p.name}</b>
             <small>{[p.id === youId && "You", p.isHost && "Host"].filter(Boolean).join(", ") || "Player"}</small>
@@ -122,8 +141,8 @@ export function PlayerRow({
               <Odometer value={p.cheers} />
             </span>
           )}
-          {onRemove && !p.isHost && p.id !== youId && (
-            <button type="button" className="player-remove" onClick={() => onRemove(p.id, p.name)}>
+          {onRemove && !p.isHost && p.id !== youId && !leaving.includes(p.id) && (
+            <button type="button" className="player-remove" aria-label={`Remove ${p.name}`} onClick={() => remove(p)}>
               Remove
             </button>
           )}
@@ -153,7 +172,7 @@ export function RoundProgress({ room }: { room: Room }) {
     <ul className="progress" aria-label="Recording progress">
       {rows.map(({ p, total, saved, done, now }) => (
         <motion.li key={p.id} layout transition={spring} className={now ? "is-now" : undefined}>
-          <Face name={p.name} />
+          <Avatar look={lookOf(p.id)} />
           <span className="grow">
             <b>{p.name}</b>
             <small>{total === 0 ? "Watching this Round" : now && turnRole ? `Recording ${turnRole.name} now` : done ? "All lines recorded" : "Recording"}</small>
@@ -241,10 +260,7 @@ export function CloseRoomSheet({ open, code, onClose, send }: { open: boolean; c
         }}
       >
         <p>Everyone is sent out, and submitted Clips and Cheers go with it. This can't be undone.</p>
-        <label>
-          Type {code} to close it
-          <input value={typed} onChange={(e) => setTyped(cleanRoomCode(e.target.value))} autoComplete="off" autoCapitalize="characters" />
-        </label>
+        <ConfirmField word={code} verb="close it" value={typed} onChange={(text) => setTyped(cleanRoomCode(text))} matches={match} autoCapitalize="characters" />
       </form>
     </Sheet>
   );
@@ -265,7 +281,7 @@ export function HostKeyForm({ intro, action, onSaved }: { intro: string; action:
       <p>{intro}</p>
       <label>
         Host key
-        <input value={key} onChange={(e) => setKey(e.target.value)} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
+        <input className="code" value={key} onChange={(e) => setKey(e.target.value)} autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} />
       </label>
       <Button look="main" type="submit" icon={KeyIcon} disabled={!clean}>
         {action}
@@ -328,7 +344,7 @@ export function Recap({ room, children }: { room: Room; children: ReactNode }) {
         <motion.ol className="podium" variants={cascade} initial="hidden" animate="shown">
           {ranked.map((p) => (
             <motion.li key={p.id} variants={cascadeItem} className={p.cheers === most ? "is-top" : undefined}>
-              <Face name={p.name} />
+              <Avatar look={lookOf(p.id)} />
               <b className="grow">{p.name}</b>
               <HandThumbUpIcon className="icon-s" aria-label="Cheers" />
               <Odometer value={p.cheers} />

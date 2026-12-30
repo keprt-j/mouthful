@@ -10,10 +10,12 @@ import path from "node:path";
 import { parse } from "node:url";
 import next from "next";
 import { WebSocketServer, WebSocket } from "ws";
+import { createAccountService, MAX_SCRIPT_BYTES, type AccountService, type Person } from "../src/server/accounts";
 import { parseAction } from "../src/server/actions";
 import { roomForViewer } from "../src/game/view";
 import { createGuessLimit } from "../src/server/guessLimit";
 import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
+import { createSupabaseAccountStore } from "../src/server/supabaseAccounts";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
@@ -60,6 +62,16 @@ const service = createRoomService({
   },
 });
 
+let accountService: AccountService | null | undefined;
+/** Null when this server has no Supabase settings. Everything else still works. Next.js reads .env as it starts, so this waits until it's asked for. */
+function accounts(): AccountService | null {
+  if (accountService === undefined) {
+    const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: open, SUPABASE_SECRET_KEY: secret } = process.env;
+    accountService = url && open && secret ? createAccountService(createSupabaseAccountStore(url, secret)) : null;
+  }
+  return accountService;
+}
+
 sweepOrphanMedia(service.takesDir, service.mediaDir, new Set(service.codes()));
 
 function json(res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) {
@@ -105,13 +117,13 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, limit = 4096): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > 4096) throw new Error("Body too large.");
+    if (size > limit) throw new Error("Body too large.");
     chunks.push(buf);
   }
   if (!chunks.length) return {};
@@ -203,11 +215,90 @@ function remainingClients(code: string, except: Client): { playerId: string; isS
   return [...sockets(code)].filter((c) => c !== except).map((c) => ({ playerId: c.playerId, isScreen: c.isScreen }));
 }
 
+const isDubId = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+const strings = (list: unknown): string[] => (Array.isArray(list) ? list.filter((s) => typeof s === "string") : []);
+
+/** Sign-in, saved Clips and kept Dubs. The browser proves who it is with the token Supabase gave it. */
+async function handleAccounts(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const p = url.pathname;
+  const keep = /^\/api\/rooms\/([A-Z]{4})\/keep$/.exec(p);
+  if (!keep && !/^\/api\/(account|voices)(\/|$)/.test(p)) return false;
+  const people = accounts();
+  if (p === "/api/account/config" && req.method === "GET") {
+    json(res, 200, people ? { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_PUBLISHABLE_KEY } : {});
+    return true;
+  }
+  if (!people) return json(res, 503, { error: "Accounts aren't set up on this server." }), true;
+  const route = `${req.method} ${p}`;
+
+  // A voice belongs to whoever recorded it, with or without an account, so these take the Player's key instead.
+  if (route === "POST /api/voices") {
+    const body = await readJson(req, 16 * 1024);
+    const claims = (Array.isArray(body.dubs) ? body.dubs : []).filter((c) => isDubId(c?.id) && typeof c.key === "string").slice(0, 50);
+    return json(res, 200, { dubs: await people.dubsWithVoice(claims) }), true;
+  }
+  if (route === "POST /api/voices/remove") {
+    const body = await readJson(req);
+    const done = isDubId(body.id) && typeof body.key === "string" ? await people.removeVoice(body.id, body.key) : { ok: false, error: "Bad request." };
+    return json(res, done.ok ? 200 : 403, done), true;
+  }
+
+  const person: Person | null = await people.person(header(req, "authorization").replace(/^Bearer /, ""));
+  if (!person) return json(res, 401, { error: "Sign in again." }), true;
+
+  if (keep && req.method === "POST") {
+    const dub = service.lastDub(keep[1], header(req, "x-player-key"));
+    if (!dub) return json(res, 403, { error: "There's no Dub here for you to keep." }), true;
+    const done = await people.keepDub(person.id, dub);
+    return json(res, done.ok ? 200 : 400, { ...done, id: dub.id }), true;
+  }
+  if (route === "PATCH /api/account") {
+    const body = await readJson(req);
+    const done = await people.setPersona(person.id, body.name, body.look);
+    return json(res, done.ok ? 200 : 400, done), true;
+  }
+  if (route === "GET /api/account/clips") return json(res, 200, { clips: await people.clips(person.id) }), true;
+  if (route === "POST /api/account/clips") {
+    const body = await readJson(req, 4 * MAX_SCRIPT_BYTES);
+    const done = await people.saveClips(person.id, Array.isArray(body.clips) ? body.clips : []);
+    return json(res, done.ok ? 200 : 400, done), true;
+  }
+  if (route === "POST /api/account/clips/remove") {
+    const body = await readJson(req, 64 * 1024);
+    await people.removeClips(person.id, strings(body.ids));
+    return json(res, 200, { ok: true }), true;
+  }
+  if (route === "GET /api/account/dubs") return json(res, 200, { dubs: await people.dubs(person.id) }), true;
+  const one = /^\/api\/account\/dubs\/([^/]+)$/.exec(p);
+  if (one && isDubId(one[1])) {
+    if (req.method === "GET") {
+      const dub = await people.openDub(person.id, one[1]);
+      return json(res, dub ? 200 : 404, dub ?? { error: "That Dub isn't in your account." }), true;
+    }
+    if (req.method === "DELETE") {
+      await people.letGo(person.id, one[1]);
+      return json(res, 200, { ok: true }), true;
+    }
+  }
+  if (route === "DELETE /api/account") {
+    await people.removePerson(person.id);
+    return json(res, 200, { ok: true }), true;
+  }
+  return json(res, 404, { error: "Not found" }), true;
+}
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const p = url.pathname;
   if (p.startsWith("/api/") || p.startsWith("/media/")) {
     if (!originOk(req)) return json(res, 403, { error: "Origin is not allowed." }), true;
     if (p.startsWith("/api/") && rateLimited(req)) return json(res, 429, { error: "Too many requests." }), true;
+  }
+
+  try {
+    if (await handleAccounts(req, res, url)) return true;
+  } catch (err) {
+    console.error("Accounts:", err instanceof Error ? err.message : err);
+    return json(res, 502, { error: "Your account can't be reached right now. Try again in a moment." }), true;
   }
 
   if (p === "/api/rooms" && req.method === "POST") {

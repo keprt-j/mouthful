@@ -3,6 +3,7 @@
 import { CheckCircleIcon, ExclamationTriangleIcon, InformationCircleIcon } from "@heroicons/react/24/solid";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Hang } from "./bits";
 import { leaveFast, spring } from "./motionPresets";
 
 type Tone = "plain" | "good" | "bad";
@@ -23,7 +24,7 @@ interface ToastItem extends ToastInput {
 interface ToastApi {
   toast: (input: ToastInput) => void;
   /** Say it is happening, wait a few seconds, then do it unless Undo is pressed. */
-  undoable: (text: string, commit: () => void) => void;
+  undoable: (text: string, commit: () => void, undo?: () => void) => void;
 }
 
 const ToastContext = createContext<ToastApi>({ toast: () => {}, undoable: () => {} });
@@ -46,7 +47,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const undoable = useCallback(
-    (text: string, commit: () => void) => toast({ text, commit, action: { label: "Undo", run: () => {} }, ms: 5000 }),
+    (text: string, commit: () => void, undo: () => void = () => {}) => toast({ text, commit, action: { label: "Undo", run: undo }, ms: 5000 }),
     [toast],
   );
 
@@ -94,6 +95,14 @@ function Toast({ item, onGone, ref }: { item: ToastItem; onGone: (id: number) =>
     };
   }, [held, finish]);
 
+  // Closing the page isn't Undo, so do what was promised before it goes.
+  useEffect(() => {
+    if (!item.commit) return;
+    const onHide = () => finish(false);
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+  }, [item, finish]);
+
   const Icon = ICONS[item.tone ?? "plain"];
   return (
     <motion.li
@@ -105,6 +114,7 @@ function Toast({ item, onGone, ref }: { item: ToastItem; onGone: (id: number) =>
       exit={{ opacity: 0, scale: 0.92, transition: leaveFast }}
       transition={spring}
       drag="x"
+      whileDrag={{ scale: 1.03 }}
       dragConstraints={{ left: 0, right: 0 }}
       dragElastic={0.7}
       onDragEnd={(_, info) => {
@@ -114,13 +124,31 @@ function Toast({ item, onGone, ref }: { item: ToastItem; onGone: (id: number) =>
       onPointerLeave={() => setHeld(false)}
     >
       <Icon className="icon-s" aria-hidden="true" />
-      <span className="toast-text">{item.text}</span>
+      <span className="toast-text">
+        <Hang>{item.text}</Hang>
+      </span>
       {item.action && (
         <button type="button" className="toast-action" onClick={() => finish(true)}>
           {item.action.label}
+          {item.commit && <Countdown ms={total} held={held} />}
         </button>
       )}
       {item.commit && <span className="toast-drain" style={{ animationDuration: `${total}ms`, animationPlayState: held ? "paused" : "running" }} />}
     </motion.li>
+  );
+}
+
+/** The time left to press Undo, in words, because a shrinking line alone is easy to miss. */
+function Countdown({ ms, held }: { ms: number; held: boolean }) {
+  const [left, setLeft] = useState(Math.ceil(ms / 1000));
+  useEffect(() => {
+    if (held) return;
+    const timer = window.setInterval(() => setLeft((n) => Math.max(1, n - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [held]);
+  return (
+    <span className="toast-left" aria-hidden="true">
+      {left} s left
+    </span>
   );
 }

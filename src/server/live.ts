@@ -8,7 +8,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { CHEER_MS, apply, createRoom, currentLine, roomClipMedia } from "../game/room";
-import type { Action, Room } from "../game/types";
+import type { Action, Room, Take } from "../game/types";
+import { hashKey, type RoomDub, type Voice } from "./accounts";
 
 export const GRACE_MS = 20_000;
 export { CHEER_MS };
@@ -44,6 +45,8 @@ interface LiveRoom {
   leaveTimers: Map<string, ReturnType<typeof setTimeout>>;
   removedKeys: Set<string>;
   removedIps: Set<string>;
+  /** Who was in the last Dub, noted when it finished, because they may leave before anyone keeps it. */
+  dubVoices: Voice[];
   createdAt: number;
   lastActiveAt: number;
   unclaimedTimer?: ReturnType<typeof setTimeout>;
@@ -106,6 +109,8 @@ export interface RoomService {
   clipFile(code: string, clipId: string, name: string): string;
   canRead(code: string, key: string): boolean;
   canUploadMedia(code: string, hostKey: string): boolean;
+  /** The Room's last Dub, for a Player in the Room to keep in their account. */
+  lastDub(code: string, playerKey: string): RoomDub | null;
 }
 
 function newCode(rooms: Map<string, LiveRoom>): string {
@@ -187,6 +192,7 @@ export function createRoomService(opts: {
       seats: [...live.seats.values()].map(({ playerId, playerKey, ip }) => ({ playerId, playerKey, ip })),
       removedKeys: [...live.removedKeys],
       removedIps: [...live.removedIps],
+      dubVoices: live.dubVoices,
       createdAt: live.createdAt,
       lastActiveAt: live.lastActiveAt,
     }));
@@ -219,9 +225,17 @@ export function createRoomService(opts: {
       }
     }
     const before = live.room.phase;
+    const lastDub = live.room.lastDub;
     const result = apply(live.room, actorId, action);
     if (!result.ok) return result.error;
     live.room = result.room;
+    if (live.room.lastDub && live.room.lastDub !== lastDub) {
+      const dub = { ...live.room.lastDub, id: randomUUID() };
+      live.room = { ...live.room, lastDub: dub };
+      live.dubVoices = live.room.players
+        .filter((p) => dub.takes.some((t) => t.playerId === p.id))
+        .map((p) => ({ playerId: p.id, name: p.name, keyHash: hashKey(live.seats.get(p.id)?.playerKey ?? randomUUID()) }));
+    }
     if (action.type === "removePlayer" || action.type === "leave") {
       const goneId = action.playerId;
       const seat = live.seats.get(goneId);
@@ -289,6 +303,7 @@ export function createRoomService(opts: {
         leaveTimers: new Map(),
         removedKeys: new Set(),
         removedIps: new Set(),
+        dubVoices: [],
         createdAt: Date.now(),
         lastActiveAt: Date.now(),
       };
@@ -474,6 +489,24 @@ export function createRoomService(opts: {
       const live = liveOf(code);
       return Boolean(live && hostKey && hostKey === live.hostKey);
     },
+    lastDub(code, playerKey) {
+      const live = liveOf(code);
+      const dub = live?.room.lastDub;
+      if (!live || !dub?.id || !playerKey || !reconnect(live, playerKey)) return null;
+      return {
+        id: dub.id,
+        clip: dub.clip,
+        assignments: dub.assignments,
+        takes: dub.takes,
+        voices: live.dubVoices,
+        async read(take: Take) {
+          const name = path.basename(take.url);
+          const ext = path.extname(name);
+          const type = { ".mp4": "audio/mp4", ".ogg": "audio/ogg", ".wav": "audio/wav" }[ext] ?? "audio/webm";
+          return { bytes: await fs.promises.readFile(path.join(opts.takesDir, code, name)), ext, type };
+        },
+      };
+    },
   };
 
   restoreRooms();
@@ -489,6 +522,7 @@ export function createRoomService(opts: {
       seats: { playerId: string; playerKey: string; ip: string }[];
       removedKeys: string[];
       removedIps: string[];
+      dubVoices?: Voice[];
       createdAt: number;
       lastActiveAt: number;
     }>;
@@ -508,6 +542,7 @@ export function createRoomService(opts: {
         leaveTimers: new Map(),
         removedKeys: new Set(item.removedKeys ?? []),
         removedIps: new Set(item.removedIps ?? []),
+        dubVoices: item.dubVoices ?? [],
         createdAt: item.createdAt,
         lastActiveAt: item.lastActiveAt,
       };

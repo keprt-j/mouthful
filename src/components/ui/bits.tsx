@@ -1,9 +1,23 @@
 "use client";
 
+import { CheckCircleIcon } from "@heroicons/react/24/solid";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { chunk, cleanRoomCode, ROOM_CODE_LENGTH } from "@/lib/roomCode";
 import { settle, spring } from "./motionPresets";
+
+/** Text whose opening quote mark hangs outside it, so the words line up. */
+export function Hang({ children }: { children: string }) {
+  if (!children.startsWith("“")) return children;
+  return (
+    <>
+      <span className="hang">
+        <span>“</span>
+      </span>
+      {children.slice(1)}
+    </>
+  );
+}
 
 /** Digits roll to their new value instead of swapping. */
 export function Odometer({ value }: { value: number }) {
@@ -108,7 +122,7 @@ export function CodeInput({ value, onChange }: { value: string; onChange: (code:
 /** A long key in groups of four. */
 export function KeyGroups({ text }: { text: string }) {
   return (
-    <span className="key-groups" aria-label={text}>
+    <span className="key-groups code" aria-label={text}>
       {chunk(text).map((part, i) => (
         <span key={i}>{part}</span>
       ))}
@@ -140,8 +154,8 @@ export function Fold({ summary, children }: { summary: ReactNode; children: Reac
             className="advanced-body"
             initial={reduce ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
-            exit={reduce ? undefined : { height: 0, opacity: 0 }}
-            transition={{ duration: reduce ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+            exit={reduce ? undefined : { height: 0, opacity: 0, transition: { duration: 0.15, ease: [0.4, 0, 0.6, 1] } }}
+            transition={{ duration: reduce ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
             {children}
           </motion.div>
@@ -156,5 +170,29 @@ export function Face({ name, src, color }: { name: string; src?: string; color?:
     <span className="face" style={color ? { borderBottomColor: color, borderBottomWidth: 4, boxShadow: `inset 3px 0 0 ${color}` } : undefined} aria-hidden="true">
       {src ? <img src={src} alt="" /> : name.trim().charAt(0).toUpperCase() || "?"}
     </span>
+  );
+}
+
+export function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+  return (
+    <span className={`check${ok ? " is-ok" : ""}`}>
+      <motion.span key={String(ok)} initial={{ scale: ok ? 0.4 : 1 }} animate={{ scale: 1 }}>
+        {ok ? <CheckCircleIcon className="icon-s" aria-label="Done" /> : <i className="check-ring" aria-label="Not yet" />}
+      </motion.span>
+      {children}
+    </span>
+  );
+}
+
+/** Type the name of the thing before it's gone. The tick says when it matches. */
+export function ConfirmField({ word, value, onChange, matches, verb, ...rest }: { word: string; value: string; onChange: (text: string) => void; matches: boolean; verb: string } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  return (
+    <>
+      <label>
+        Type {word} to {verb}
+        <input value={value} onChange={(e) => onChange(e.target.value)} autoComplete="off" autoCorrect="off" spellCheck={false} {...rest} />
+      </label>
+      <Check ok={matches}>{matches ? "That matches" : `Matches ${word}`}</Check>
+    </>
   );
 }

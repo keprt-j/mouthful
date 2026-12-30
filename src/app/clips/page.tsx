@@ -2,8 +2,9 @@
 
 import { ArrowDownTrayIcon, ArrowLeftIcon, PencilSquareIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { useEffect, useState } from "react";
+import { AccountLink } from "@/components/AccountLink";
 import { ClipEditor } from "@/components/ClipEditor";
-import { ClipWheel } from "@/components/ClipWheel";
+import { ClipSkeleton, ClipWheel } from "@/components/ClipWheel";
 import { Slide } from "@/components/RoomParts";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/Tip";
@@ -13,7 +14,7 @@ import type { StoredClip } from "@/lib/clipLibrary";
 import { useMyClips } from "@/lib/useClips";
 
 export default function ClipsPage() {
-  const { mine, loaded, refresh, remove, restore } = useMyClips();
+  const { mine, loaded, offline, signedIn, refresh, remove, restore } = useMyClips();
   const { toast } = useToasts();
   /** A saved Clip to edit, or "new" to make one. */
   const [editing, setEditing] = useState<StoredClip | "new" | "add" | null>(null);
@@ -41,7 +42,7 @@ export default function ClipsPage() {
 
   return (
     <main>
-      <header className="bar">
+      <header className="bar clips-bar">
         <a className="icon-btn" href="/" aria-label="Back to start">
           <ArrowLeftIcon className="icon-m" aria-hidden="true" />
         </a>
@@ -54,9 +55,17 @@ export default function ClipsPage() {
             Make a Clip
           </Button>
         </span>
+        <AccountLink />
       </header>
-      <p className="muted">Saved in this browser, and ready in every Room you join from it. Clearing its data deletes them, so download any Clip you want to keep.</p>
-      {!loaded && <p className="muted">Loading your Clips.</p>}
+      <p className="muted">
+        {signedIn
+          ? "Scripts are saved to your account. Videos stay in the browser they were added in, so download any video Clip you want to keep."
+          : "Saved in this browser, and ready in every Room you join from it. Clearing its data deletes them, so download any Clip you want to keep."}
+      </p>
+      {offline && <p className="muted">Your account can't be reached right now, so these are only the Clips in this browser.</p>}
+      {!loaded && (
+        <ClipSkeleton label="Loading your Clips" />
+      )}
       {loaded && mine.length === 0 && (
         <section className="panel empty">
           <h2>Nothing saved yet</h2>
@@ -69,19 +78,19 @@ export default function ClipsPage() {
           items={mine.map((entry) => ({
             clip: entry.clip,
             video: entry.video,
-            note: `${entry.clip.lines.length} ${entry.clip.lines.length === 1 ? "line" : "lines"}${entry.video ? `, ${fileSize(entry.video.size + (entry.stem?.size ?? 0))}` : ""}`,
+            note: entry.elsewhere ? "Video on another device" : `${entry.clip.lines.length} ${entry.clip.lines.length === 1 ? "line" : "lines"}${entry.video ? `, ${fileSize(entry.video.size + (entry.stem?.size ?? 0))}` : ""}`,
           }))}
           actions={(item) => {
             const entry = mine.find((saved) => saved.clip.id === item.clip.id);
             if (!entry) return null;
             return (
               <span className="clip-tools">
-                <IconButton label={`Edit ${entry.clip.title}`} icon={PencilSquareIcon} onClick={() => setEditing(entry)} />
-                <IconButton
+                {!entry.elsewhere && <IconButton label={`Edit ${entry.clip.title}`} icon={PencilSquareIcon} onClick={() => setEditing(entry)} />}
+                {!entry.elsewhere && <IconButton
                   label={entry.video ? `Download ${entry.clip.title}` : `Download the script for ${entry.clip.title}`}
                   icon={ArrowDownTrayIcon}
                   onClick={() => void downloadClip(entry)}
-                />
+                />}
                 <IconButton
                   label={`Delete ${entry.clip.title}`}
                   icon={TrashIcon}

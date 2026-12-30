@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Clip } from "@/game/types";
+import { useAccount } from "@/lib/account";
 import { createIndexedDbClipLibrary, type StoredClip } from "@/lib/clipLibrary";
+import { myClips } from "@/lib/myClips";
 import { youtubeProblem } from "@/lib/youtubeClip";
 
 export function useStarterClips(): { clips: Clip[]; state: "loading" | "ready" | "failed"; retry: () => void } {
@@ -35,33 +37,45 @@ export function useStarterClips(): { clips: Clip[]; state: "loading" | "ready" |
 export function useMyClips() {
   const [mine, setMine] = useState<StoredClip[]>([]);
   const [loaded, setLoaded] = useState(false);
+  /** Signed in, but the account couldn't be reached, so only this browser's Clips are here. */
+  const [offline, setOffline] = useState(false);
+  const shown = useRef(false);
+  const signedIn = useAccount().state === "in";
   const refresh = useCallback(async () => {
-    try {
-      setMine(await createIndexedDbClipLibrary().list());
-    } catch {
-      setMine([]);
+    const here = () => createIndexedDbClipLibrary().list().catch((): StoredClip[] => []);
+    // What's in this browser shows straight away. The account's Clips join when they arrive.
+    if (!shown.current) {
+      setMine(await here());
+      setLoaded(true);
+      shown.current = true;
     }
-    setLoaded(true);
+    try {
+      setMine(await (await myClips()).list());
+      setOffline(false);
+    } catch {
+      setMine(await here());
+      setOffline(true);
+    }
   }, []);
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, signedIn]);
 
   const remove = useCallback(
     async (entry: StoredClip) => {
-      await createIndexedDbClipLibrary().remove(entry.clip.id);
+      await (await myClips()).remove(entry.clip.id);
       await refresh();
     },
     [refresh],
   );
   const restore = useCallback(
     async (entry: StoredClip) => {
-      await createIndexedDbClipLibrary().save(entry);
+      await (await myClips()).save(entry);
       await refresh();
     },
     [refresh],
   );
-  return { mine, loaded, refresh, remove, restore };
+  return { mine, loaded, offline, signedIn, refresh, remove, restore };
 }
 
 /** Why this Clip's YouTube video can't play any more, or null. */

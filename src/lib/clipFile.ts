@@ -1,4 +1,4 @@
-import { isValidClip } from "../game/room";
+import { scriptOf } from "../game/script";
 import type { Clip } from "../game/types";
 import type { StoredClip } from "./clipLibrary";
 import { isYoutubeClipUrl } from "./youtubeClip";
@@ -88,26 +88,8 @@ function readScript(text: string): { clip: Clip; stemType: string } | null {
   try {
     const raw = JSON.parse(text);
     if (raw?.format !== FORMAT || raw.version !== 1) return null;
-    const from = raw.clip;
-    const clip: Clip = {
-      id: "loaded",
-      title: String(from.title),
-      durationMs: from.durationMs,
-      videoUrl: isYoutubeClipUrl(String(from.videoUrl)) ? from.videoUrl : "",
-      backing: { kind: "duck" },
-      roles: from.roles.map((r: Clip["roles"][number]) => ({
-        id: r.id,
-        name: r.name,
-        color: /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : "#2f9e97",
-        ...(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.portrait ?? "") ? { portrait: r.portrait } : {}),
-      })),
-      lines: from.lines.map((l: Clip["lines"][number]) => ({ id: l.id, roleId: l.roleId, startMs: l.startMs, endMs: l.endMs, text: l.text })),
-      roomOnly: true,
-      ...(from.sourceStartMs ? { sourceStartMs: from.sourceStartMs } : {}),
-    };
-    // A saved file Clip has no address until a Room stores it, so check it as if it had one.
-    const ok = isValidClip({ ...clip, videoUrl: clip.videoUrl || `/clips/${clip.id}/video.mp4` });
-    return ok ? { clip, stemType: typeof raw.stemType === "string" ? raw.stemType : "" } : null;
+    const clip = scriptOf(raw.clip, "loaded");
+    return clip ? { clip, stemType: typeof raw.stemType === "string" ? raw.stemType : "" } : null;
   } catch {
     return null;
   }

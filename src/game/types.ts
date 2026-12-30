@@ -81,8 +81,8 @@ export interface Room {
   /** playerId -> playerId cheered this Round */
   cheers: Record<string, string>;
   lastDubClipId: string | null;
-  /** The most recent finished Dub, kept so the Room can replay or download it. */
-  lastDub: { clip: Clip; assignments: Record<string, string | null>; takes: Take[] } | null;
+  /** The most recent finished Dub, kept so the Room can replay or download it. Its id is what accounts save it under. */
+  lastDub: { id?: string; clip: Clip; assignments: Record<string, string | null>; takes: Take[] } | null;
   closed: Closed | null;
 }
 

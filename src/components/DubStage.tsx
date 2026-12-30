@@ -4,12 +4,14 @@ import { ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, HandThumbUpIcon, PlayI
 import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Room } from "@/game/types";
+import { lookOf } from "@/lib/accountName";
 import { renderDub } from "@/lib/renderDub";
 import { isYoutubeClipUrl } from "@/lib/youtubeClip";
+import { Avatar } from "./Avatar";
 import { ClipPicture, type ClipClock } from "./ClipPicture";
 import { Mouth, MOUTH_OPEN_MS } from "./Mouth";
 import { Button } from "./ui/Button";
-import { Face, Meter, Odometer } from "./ui/bits";
+import { Meter, Odometer } from "./ui/bits";
 import { useToasts } from "./ui/Toasts";
 
 type Dub = NonNullable<Room["lastDub"]>;
@@ -30,6 +32,7 @@ export function DubStage({
   cheering,
   players,
   cheers,
+  backLabel = "Back to the lobby",
   onEnded,
 }: {
   dub: Dub;
@@ -37,6 +40,8 @@ export function DubStage({
   cheering: boolean;
   players: Room["players"];
   cheers: Room["cheers"];
+  /** Where leaving a replay goes. */
+  backLabel?: string;
   onEnded: () => void;
 }) {
   const clockRef = useRef<ClipClock | null>(null);
@@ -196,7 +201,7 @@ export function DubStage({
       {!live && (
         <div className="row">
           <Button look="plain" icon={ArrowLeftIcon} onClick={onEnded}>
-            Back to the lobby
+            {backLabel}
           </Button>
           {phase === "ended" && (
             <Button icon={ArrowPathIcon} onClick={() => void begin()} disabled={saving !== null}>
@@ -265,7 +270,7 @@ function CastRow({ cast, cheers }: { cast: { p: Room["players"][number]; roles: 
               animate={n ? { scaleX: [1, 1.28, 0.92, 1], scaleY: [1, 0.62, 1.14, 1] } : undefined}
               transition={{ duration: 0.5, ease: "easeOut" }}
             >
-              <Face name={p.name} />
+              <Avatar look={lookOf(p.id)} />
               <span>
                 <b>{p.name}</b>
                 <small>{roles.join(", ") || "Watching"}</small>

@@ -1,7 +1,9 @@
 "use client";
 
 import { CheckIcon } from "@heroicons/react/24/solid";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { leaveFast, spring } from "./motionPresets";
 
 /** Say what is happening now, and how much of it is done from 0 to 1. */
 export type Report = (label: string, done: number) => void;
@@ -69,8 +71,9 @@ export function Spinner({ value }: { value?: number }) {
 }
 
 /**
- * A button for work that takes time. A slow wait swaps the label for a spinner,
- * then a check. The button keeps its size, so a short error does not collapse it.
+ * A button for work that takes time. A slow wait turns the label into a spinner,
+ * then the button closes up around a check and opens out again. Its slot keeps the
+ * full width throughout, so nothing beside it moves.
  * Return false from the action to skip the check.
  */
 export function ActionButton({
@@ -87,6 +90,9 @@ export function ActionButton({
   const [note, setNote] = useState<{ label: string; done: number } | null>(null);
   const slow = useSlow(state === "busy");
   const alive = useRef(true);
+  const button = useRef<HTMLButtonElement>(null);
+  /** Its width in pixels while it changes shape. */
+  const [width, setWidth] = useState<number | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -97,6 +103,7 @@ export function ActionButton({
   async function run() {
     if (state !== "idle") return;
     setNote(null);
+    setWidth(button.current?.offsetWidth ?? null);
     setState("busy");
     let ok = true;
     try {
@@ -105,15 +112,22 @@ export function ActionButton({
       ok = false;
     }
     if (!alive.current) return;
-    if (!ok) return setState("idle");
+    const rest = () => {
+      setState("idle");
+      window.setTimeout(() => alive.current && setWidth(null), 260);
+    };
+    if (!ok) return rest();
     setState("done");
-    window.setTimeout(() => alive.current && setState("idle"), 900);
+    window.setTimeout(() => alive.current && rest(), 900);
   }
 
   const waiting = state === "busy" && slow;
+  const face = state === "done" ? "done" : waiting ? "busy" : "idle";
   return (
-    <span className={`btn-slot${block ? " btn-block" : ""}`}>
+    <span className={`btn-slot${block ? " btn-block" : ""}`} style={width && !block ? { minWidth: width } : undefined}>
       <button
+        ref={button}
+        style={width ? { width: state === "done" ? 54 : width, flex: "none" } : undefined}
         type={type}
         className={`btn btn-${look} btn-morph${block ? " btn-block" : ""}${state === "done" ? " is-done" : ""}`}
         disabled={disabled}
@@ -121,7 +135,8 @@ export function ActionButton({
         aria-busy={state === "busy"}
         onClick={() => void run()}
       >
-        <span className="btn-face">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={face} className="btn-face" initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7, transition: leaveFast }} transition={spring}>
           {state === "done" ? (
             <>
               <CheckIcon className="icon-s" aria-hidden="true" />
@@ -138,7 +153,8 @@ export function ActionButton({
               <span>{children}</span>
             </>
           )}
-        </span>
+        </motion.span>
+        </AnimatePresence>
       </button>
       {waiting && note && (
         <small className="btn-note" role="status">

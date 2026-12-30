@@ -7,7 +7,6 @@ import {
   IconAspectRatio,
   IconBrandYoutube,
   IconCamera,
-  IconCircleCheck,
   IconEar,
   IconFlag,
   IconKeyboard,
@@ -30,6 +29,7 @@ import type { Clip, Line, Role } from "@/game/types";
 import { change, redo, startHistory, undo, type History } from "@/lib/history";
 import { downloadClip, unpackClip } from "@/lib/clipFile";
 import { createIndexedDbClipLibrary, type StoredClip } from "@/lib/clipLibrary";
+import { myClips } from "@/lib/myClips";
 import { clockTime } from "@/lib/roomCode";
 import { joined, linesInSequence, pieceAt, sequenceLength, splitAt, toSequence, toSource, trimPiece, type Piece } from "@/lib/cutMath";
 import { cutMedia } from "@/lib/cutVideo";
@@ -38,7 +38,7 @@ import { useMyClips } from "@/lib/useClips";
 import { isYoutubeClipUrl, MAX_LINK_CLIP_MS, parseYoutubeInput } from "@/lib/youtubeClip";
 import { isTyping, Timeline, type EditClock, type Selection } from "./Timeline";
 import { ActionButton, Button, type Report } from "./ui/Button";
-import { Face, Fold } from "./ui/bits";
+import { Check, Face, Fold } from "./ui/bits";
 import { leaveFast, spring } from "./ui/motionPresets";
 import { Sheet } from "./ui/Sheet";
 import { IconButton } from "./ui/Tip";
@@ -617,7 +617,7 @@ export function ClipEditor({
       if (onSubmit && !(await onSubmit(entry, report))) return false;
       const keep = !onSubmit || kind === "link" || replaces !== null || keepCopy;
       try {
-        if (keep) await createIndexedDbClipLibrary().save(entry, replaces ?? undefined);
+        if (keep) await (await myClips()).save(entry, replaces ?? undefined);
       } catch (err) {
         if (!onSubmit) throw err;
         // It's already in the Room, so playing goes on. Offer the one copy that can still be kept.
@@ -715,11 +715,11 @@ export function ClipEditor({
             }}
           >
             <IconUpload className="icon-l" aria-hidden="true" />
-            <b>{over ? "Drop it here" : "Make a Clip"}</b>
-            <span className="muted small">Choose a video, or drag one in. Cut it down to 5 minutes or less here.</span>
+            <b>{over ? "Drop it here" : "Choose a video"}</b>
+            <span className="muted small">Or drag one in. You can cut it down to 5 minutes or less here.</span>
             <input className="sr-only" type="file" accept="video/*,.json" onChange={(e) => e.target.files?.[0] && void openFile(e.target.files[0])} />
           </motion.label>}
-          <motion.label layout transition={spring} className="panel drop">
+          <motion.label layout transition={spring} className={`panel drop${openDownloaded ? "" : " is-quiet"}`}>
             <IconUpload className="icon-l" aria-hidden="true" />
             <b>Add a downloaded Clip</b>
             <span className="muted small">Open a Clip you downloaded earlier. The video and its script come back together, ready to dub.</span>
@@ -1047,17 +1047,6 @@ export function ClipEditor({
         </div>
       </div>
     </section>
-  );
-}
-
-function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
-  return (
-    <span className={`check${ok ? " is-ok" : ""}`}>
-      <motion.span key={String(ok)} initial={{ scale: ok ? 0.4 : 1 }} animate={{ scale: 1 }}>
-        {ok ? <IconCircleCheck className="icon-s" aria-label="Done" /> : <i className="check-ring" aria-label="Not yet" />}
-      </motion.span>
-      {children}
-    </span>
   );
 }
 

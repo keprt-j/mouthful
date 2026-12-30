@@ -4,6 +4,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { testClip } from "../game/fixtures";
+import { hashKey } from "./accounts";
 import { createRoomService, MAX_ROOM_CLIPS, writeUpload } from "./live";
 
 const dirs: string[] = [];
@@ -252,6 +253,37 @@ describe("live Room", () => {
     const second = createRoomService(opts);
     expect(second.snapshot(code)!.room.players.map((p) => p.name)).toEqual(["Host"]);
     expect(second.reconnect(code, host.playerKey)?.ok).toBe(true);
+  });
+
+  test("a finished Dub can be kept by anyone in the Room, and names whoever voiced it even after they leave", async () => {
+    const rooms = service();
+    const { code, hostKey } = rooms.create();
+    const host = rooms.claimHost(code, hostKey, "Host");
+    const pal = rooms.join(code, "Pal");
+    if (!host.ok || !pal.ok) throw new Error("no seats");
+    expect(rooms.lastDub(code, host.playerKey)).toBeNull();
+    const act = (who: string, action: Parameters<typeof rooms.dispatch>[2]) => expect(rooms.dispatch(code, who, action)).toBeNull();
+    act(host.playerId, { type: "pickClip", clip: testClip });
+    act(host.playerId, { type: "assignRole", roleId: "a", playerId: pal.playerId });
+    act(host.playerId, { type: "assignRole", roleId: "b", playerId: null });
+    act(host.playerId, { type: "startRecording" });
+    for (const lineId of ["l1", "l3"]) {
+      const up = await rooms.uploadTake(code, pal.playerId, pal.playerKey, lineId, Buffer.from(lineId), "audio/mp4");
+      if (!("url" in up)) throw new Error(up.error);
+      act(pal.playerId, { type: "submitTake", lineId, url: up.url, delayMs: 0 });
+      act(pal.playerId, { type: "nextLine" });
+    }
+    if (rooms.snapshot(code)!.room.phase === "record") act(pal.playerId, { type: "finishRecording" });
+    act(host.playerId, { type: "dubEnded" });
+    act(host.playerId, { type: "endCheer" });
+    act(pal.playerId, { type: "leave", playerId: pal.playerId });
+
+    const dub = rooms.lastDub(code, host.playerKey)!;
+    expect(dub.id).toBe(rooms.snapshot(code)!.room.lastDub!.id);
+    expect(dub.voices).toEqual([{ playerId: pal.playerId, name: "Pal", keyHash: hashKey(pal.playerKey) }]);
+    expect(await dub.read(dub.takes[0])).toEqual({ bytes: Buffer.from("l1"), ext: ".mp4", type: "audio/mp4" });
+    expect(rooms.lastDub(code, "a-stranger")).toBeNull();
+    expect(rooms.lastDub(code, pal.playerKey)).toBeNull();
   });
 
   test("media can be read with a seat key or the Host key, not with a stranger key", () => {
