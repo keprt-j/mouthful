@@ -32,13 +32,17 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 
 ## Put it online (Railway)
 
-`railway.json` holds the settings. In Railway, make a project from the GitHub repo, then use Settings, Networking, Generate Domain, and redeploy once so link previews use that address. For a custom domain, also set `NEXT_PUBLIC_SITE_URL`, such as `https://example.com`.
+Mouthful stays on free plans. See [ADR 0009](docs/adr/0009-free-always.md) and [the hosting note](docs/research/free-always-hosting.md).
+
+`railway.json` holds the settings. In Railway, make a project from the GitHub repo, stay on the Free plan, then use Settings, Networking, Generate Domain, and redeploy once so link previews use that address. The Free plan keeps the `*.up.railway.app` address. A custom domain on this server needs a paid Railway plan.
 
 - Keep one replica. Rooms live in that server's memory.
 - Attach a volume to the service and mount it at `/app/.data`. Room videos, Takes, and open Rooms are stored there, so a deploy does not wipe them. On the Free plan that volume is 0.5 GB.
 - The Free plan sleeps after 5 to 10 minutes with nobody connected. An open Room keeps it awake, because the server pings every device.
+- When the Free plan's monthly $5 of usage is gone, Railway stops the service until the next cycle. It does not charge a card on Free.
 - With the volume attached, a deploy keeps open Rooms. Players reconnect on their own. Without the volume, a deploy still ends every open Room.
 - Railway provides HTTPS, which phones need for the microphone.
+- Keep Supabase on Free as well. A free project pauses after a week of low activity. Rooms still work while accounts and the Workshop do not.
 
 ## Project layout
 
@@ -51,7 +55,7 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 
 - Rooms live in memory and Takes on local disk, so this runs on one machine. `docs/adr/0007-one-server-on-railway.md` explains why.
 - A dropped socket has 20 seconds to reconnect to the same seat. After that, that Player leaves and the Room stays open.
-- The Host can remove a Player without closing the Room. A Room holds at most 8 uploaded videos, and 400 MB of those videos together. Too many wrong Room Codes from one address are refused for a few minutes.
+- The Host can remove a Player without closing the Room. A Room holds at most 8 uploaded videos, and 160 MB of those videos together. One uploaded video is at most 40 MB. Too many wrong Room Codes from one address are refused for a few minutes.
 - A downloaded Clip that gets re-encoded, as some chat apps do, loses its script and becomes an ordinary video.
 - A YouTube Clip plays in YouTube's player. Videos that disable embedding will not start. There is no original waveform and no Dub download.
 - The Dub download records playback in real time, so it takes as long as the Clip.

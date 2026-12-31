@@ -14,13 +14,15 @@ import { hashKey, type RoomDub, type Voice } from "./accounts";
 export const GRACE_MS = 20_000;
 export { CHEER_MS };
 export const MAX_TAKE_BYTES = 20 * 1024 * 1024;
-export const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
+/** Railway Free's volume is 0.5 GB. These caps keep Room files inside it, with room left for Room state. */
+export const FREE_VOLUME_BYTES = 512 * 1024 * 1024;
+export const MAX_MEDIA_BYTES = 40 * 1024 * 1024;
 /** One Room may hold this many uploaded Clip videos, and this much Clip video and music together. */
 export const MAX_ROOM_CLIPS = 8;
-export const MAX_ROOM_MEDIA_BYTES = 400 * 1024 * 1024;
-export const MAX_ROOM_TAKE_BYTES = 160 * 1024 * 1024;
+export const MAX_ROOM_MEDIA_BYTES = 160 * 1024 * 1024;
+export const MAX_ROOM_TAKE_BYTES = 80 * 1024 * 1024;
 /** Takes and Room videos together, across every open Room. */
-export const MAX_STORED_BYTES = 800 * 1024 * 1024;
+export const MAX_STORED_BYTES = 400 * 1024 * 1024;
 export const UNCLAIMED_MS = 15 * 60 * 1000;
 export const IDLE_MS = 45 * 60 * 1000;
 export const MAX_ROOMS = 400;
