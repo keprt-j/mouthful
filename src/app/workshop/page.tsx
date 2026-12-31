@@ -12,8 +12,9 @@ import { useToasts } from "@/components/ui/Toasts";
 import { accountFetch, openFetch, useAccount } from "@/lib/account";
 import { useMyClips } from "@/lib/useClips";
 import { useMyWorkshop } from "@/lib/useWorkshop";
-import { copyOf, isListingId, PAGE_SIZE, type Listing, type ListingPage } from "@/lib/workshop";
-import { isYoutubeClipUrl } from "@/lib/youtubeClip";
+import { isListingId, PAGE_SIZE, type Listing, type ListingPage, type Source } from "@/lib/workshop";
+import type { StoredClip } from "@/lib/clipLibrary";
+import { canPublish } from "@/lib/workshopFiles";
 
 export default function WorkshopPage() {
   const account = useAccount();
@@ -24,6 +25,7 @@ export default function WorkshopPage() {
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
   const [language, setLanguage] = useState("");
+  const [source, setSource] = useState<Source | "">("");
   const [ready, setReady] = useState(false);
   const [found, setFound] = useState<ListingPage | null>(null);
   const [pages, setPages] = useState(1);
@@ -51,8 +53,8 @@ export default function WorkshopPage() {
   }, [typed]);
 
   const fetchPage = useCallback(
-    (page: number) => openFetch<ListingPage>(`/api/workshop?${new URLSearchParams({ q, language, page: String(page) })}`),
-    [q, language],
+    (page: number) => openFetch<ListingPage>(`/api/workshop?${new URLSearchParams({ q, language, source, page: String(page) })}`),
+    [q, language, source],
   );
   const load = useCallback(async () => {
     const turn = ++asked.current;
@@ -86,16 +88,16 @@ export default function WorkshopPage() {
 
   const added = new Set(mine.flatMap((m) => m.clip.workshopId ?? []));
   const out = new Set(published?.listings.map((l) => l.sourceId));
-  const choices = mine.map((m) => m.clip).filter((c) => isYoutubeClipUrl(c.videoUrl) && !c.workshopId && !out.has(c.id));
+  const choices = mine.filter((m) => canPublish(m) && !out.has(m.clip.id));
 
-  async function add(l: Listing) {
+  async function add(entry: StoredClip) {
     try {
-      await restore({ clip: copyOf(l) });
+      await restore(entry);
     } catch (err) {
       toast({ text: said(err, "Couldn't add this Clip. Try again."), tone: "bad" });
       throw err;
     }
-    toast({ text: `“${l.clip.title}” is in My Clips, ready for your next Room`, tone: "good" });
+    toast({ text: `“${entry.clip.title}” is in My Clips, ready for your next Room`, tone: "good" });
   }
 
   function later(l: Listing, text: string, run: () => Promise<unknown>) {
@@ -118,11 +120,12 @@ export default function WorkshopPage() {
   const showing = view === "mine" && signedIn ? "mine" : "all";
   const list = (showing === "mine" ? published?.listings : found?.listings)?.filter((l) => !leaving.includes(l.id));
   const trouble = showing === "all" ? failed : mineFailed ? "Your published Clips didn't load." : null;
-  const filtered = Boolean(q || language);
+  const filtered = Boolean(q || language || source);
   const clear = () => {
     setTyped("");
     setQ("");
     setLanguage("");
+    setSource("");
   };
   const publish = published && !published.blocked && (
     <Button look="main" icon={ArrowUpTrayIcon} onClick={() => setPublishing(true)}>
@@ -141,7 +144,7 @@ export default function WorkshopPage() {
           <span className="row">
             {published.reviewer && (
               <LinkButton href="/workshop/review" icon={FlagIcon}>
-                Review reports
+                {published.waiting ? `Review (${published.waiting})` : "Review"}
               </LinkButton>
             )}
             {publish}
@@ -150,7 +153,7 @@ export default function WorkshopPage() {
         <AccountLink />
       </header>
 
-      <p className="muted">Clips other players made. Add one to My Clips and it's ready in every Room. For now, the Workshop only takes YouTube Clips.</p>
+      <p className="muted">Clips other players made. Add one to My Clips and it's ready in every Room.</p>
       {found?.trial && <p className="panel small">Trial run on this computer. The Workshop tables don't exist yet, so anything published here is forgotten when the server restarts.</p>}
       {published?.blocked && <p className="panel">A reviewer stopped this account from publishing and reporting. You can still add Clips.</p>}
 
@@ -178,6 +181,14 @@ export default function WorkshopPage() {
           <label>
             Language
             <LanguageSelect value={language} onChange={setLanguage} only={found?.languages ?? []} any="All languages" />
+          </label>
+          <label>
+            Made from
+            <select value={source} onChange={(e) => setSource(e.target.value as Source | "")}>
+              <option value="">Any video</option>
+              <option value="youtube">YouTube</option>
+              <option value="file">Video file</option>
+            </select>
           </label>
         </form>
       )}
@@ -216,12 +227,12 @@ export default function WorkshopPage() {
       ) : leaving.length ? null : showing === "mine" ? (
         <section className="panel empty">
           <h2>Nothing published yet</h2>
-          <p className="muted">Publish a YouTube Clip from My Clips, and anyone can dub it.</p>
+          <p className="muted">Publish a Clip from My Clips, and anyone can dub it.</p>
         </section>
       ) : filtered ? (
         <section className="panel empty">
           <h2>No Clips match</h2>
-          <p className="muted">Try fewer words, or another language.</p>
+          <p className="muted">Try fewer words, or clear the filters.</p>
           <div className="row">
             <Button onClick={clear}>Clear search</Button>
           </div>
@@ -229,7 +240,7 @@ export default function WorkshopPage() {
       ) : (
         <section className="panel empty">
           <h2>The Workshop is empty</h2>
-          <p className="muted">{signedIn ? "Be the first. Publish a YouTube Clip you've made." : "Nobody has published a Clip yet. Sign in to be the first."}</p>
+          <p className="muted">{signedIn ? "Be the first. Publish a Clip you've made." : "Nobody has published a Clip yet. Sign in to be the first."}</p>
           {!signedIn && account.state === "out" && (
             <div className="row">
               <LinkButton href="/account">Sign in to publish</LinkButton>
@@ -254,6 +265,11 @@ export default function WorkshopPage() {
         added={open ? added.has(open.id) : false}
         reviewer={Boolean(published?.reviewer)}
         onAdd={add}
+        onChanged={(l) => {
+          setOpen(l);
+          void load();
+          void refresh();
+        }}
         onClose={() => setOpen(null)}
         onRemove={(l) => later(l, `Removed “${l.clip.title}” from the Workshop`, () => accountFetch(`/api/workshop/${l.id}`, { method: "DELETE" }))}
         onTakeDown={(l) => later(l, `Took down “${l.clip.title}”`, () => accountFetch(`/api/workshop/${l.id}/decide`, { method: "POST", body: { verdict: "remove" } }))}

@@ -2,8 +2,9 @@ import { expect, test } from "vitest";
 import { testClip } from "../game/fixtures";
 import { scriptOf } from "../game/script";
 import type { Clip } from "../game/types";
-import { copyOf, MAX_PUBLISHED, MAX_VIDEO_BYTES } from "../lib/workshop";
-import { createMemoryWorkshopStore, createWorkshop, MAX_PER_HOUR, MAX_SENDING, type Visitor } from "./workshop";
+import { copyOf, MAX_PUBLISHED } from "../lib/workshop";
+import { createContact, createMemoryContactStore } from "./contact";
+import { createMemoryWorkshopStore, createWorkshop, MAX_PER_HOUR, type Visitor } from "./workshop";
 import { workshopRoute } from "./workshopRoutes";
 
 const who = (id: string, reviewer = false): Visitor => ({ id, persona: { name: id, look: 1 }, reviewer });
@@ -117,56 +118,78 @@ test("renames and deleted accounts carry over, and everything survives a restart
   expect((await createWorkshop(store).browse({})).listings.map((l) => l.maker.name)).toEqual(["Loud Ada"]);
 });
 
-const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(100)]);
-const fileClip = (n = 1) => clip(n, { videoUrl: "" });
+const DRIVE = "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view";
+const file = (over = {}) => ({ url: `${DRIVE}?usp=sharing`, bytes: 5_000_000, hash: "a".repeat(64), ...over });
+const fileClip = (n = 1, over: Partial<Clip> = {}) => clip(n, { videoUrl: "", ...over });
+const JPEG = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString("base64")}`;
 
-test("video files are refused unless the server turns them on, before any of the upload is read", async () => {
-  const shop = createWorkshop(createMemoryWorkshopStore());
-  let read = false;
-  const url = new URL("http://x/api/workshop/uploads/video");
-  const sent = await workshopRoute(shop, ada, "POST", url, async () => ({}), { size: mp4.length, read: async () => ((read = true), mp4) });
-  expect(sent.status).toBe(403);
-  expect(read).toBe(false);
-  expect(await shop.publish(ada, fileClip(), "en")).toMatchObject({ ok: false, status: 403 });
-  expect((await shop.publish(ada, clip(), "en")).ok).toBe(true);
+test("a Video file Clip is listed with its link, size and picture, and can be filtered", async () => {
+  const { shop, publish } = setup();
+  await publish(bo, clip(2));
+  const done = await shop.publish(ada, fileClip(), "en", file(), JPEG);
+  if (!done.ok) throw new Error(done.error);
+  expect(done.listing).toMatchObject({ file: { url: DRIVE, bytes: 5_000_000 }, still: `/api/workshop/${done.listing.id}/still`, clip: { videoUrl: "" } });
+  expect((await shop.still(done.listing.id))?.type).toBe("image/jpeg");
+  expect((await shop.browse({ source: "file" })).listings.map((l) => l.id)).toEqual([done.listing.id]);
+  expect((await shop.browse({ source: "youtube" })).total).toBe(1);
 });
 
-test("a video that was uploaded can be published once video files are on", async () => {
-  const shop = createWorkshop(createMemoryWorkshopStore(), { videos: true });
-  const sent = await shop.upload(ada, "video", mp4.length, async () => mp4);
-  if (!sent.ok) throw new Error(sent.error);
-  const done = await shop.publish(ada, fileClip(), "en", { video: sent.upload });
-  expect(done).toMatchObject({ ok: true, listing: { files: { bytes: mp4.length } } });
+test("a Video file Clip needs a link we know, a fingerprint, and a size a Room could play", async () => {
+  const { shop } = setup();
+  for (const bad of [undefined, file({ url: "https://evil.com/x.mp4" }), file({ hash: "nope" }), file({ bytes: 0 }), file({ bytes: 1e9 }), file({ bytes: "5" })]) expect((await shop.publish(ada, fileClip(), "en", bad)).ok).toBe(false);
+  // A picture that isn't one is left out, and the Clip still goes up.
+  const done = await shop.publish(ada, fileClip(), "en", file(), `data:image/jpeg;base64,${Buffer.from("<script>").toString("base64")}`);
+  expect(done).toMatchObject({ ok: true });
+  expect(done.ok && done.listing.still).toBeUndefined();
 });
 
-test("an upload takes its place before it's read, and gives it back however it ends", async () => {
-  const shop = createWorkshop(createMemoryWorkshopStore(), { videos: true });
-  const ends: ((b: Buffer | null) => void)[] = [];
-  const fails: (() => void)[] = [];
-  const slow = () => new Promise<Buffer | null>((resolve, reject) => (ends.push(resolve), fails.push(() => reject(new Error("cut off")))));
-  const people = Array.from({ length: 20 }, (_, i) => who(`p${i}`));
-  const all = people.map((p) => shop.upload(p, "video", MAX_VIDEO_BYTES, slow));
-  const refused = await Promise.all(all.slice(MAX_SENDING));
-  expect(ends).toHaveLength(MAX_SENDING);
-  expect(refused.every((r) => !r.ok && r.status === 503)).toBe(true);
-  expect(await shop.upload(people[0], "video", 1, slow)).toMatchObject({ ok: false, status: 409 });
-
-  ends[0](null);
-  fails[1]();
-  expect((await all[0]).ok).toBe(false);
-  await expect(all[1]).rejects.toThrow("cut off");
-  expect((await shop.upload(ada, "video", mp4.length, async () => mp4)).ok).toBe(true);
-  expect((await shop.upload(bo, "video", mp4.length, async () => mp4)).ok).toBe(true);
-  // Uploaded but not published yet still counts, though the same person can send the next part.
-  expect(await shop.upload(cy, "video", mp4.length, async () => mp4)).toMatchObject({ ok: false, status: 503 });
-  expect((await shop.upload(ada, "video", mp4.length, async () => mp4)).ok).toBe(true);
+test("the same file, or the same Clip saved again, can't be listed twice", async () => {
+  const { shop } = setup();
+  await shop.publish(ada, fileClip(), "en", file());
+  expect(await shop.publish(bo, fileClip(9), "en", file())).toMatchObject({ ok: false, status: 409 });
+  expect(await shop.publish(bo, fileClip(1, { id: "again" }), "en", file({ hash: "b".repeat(64) }))).toMatchObject({ ok: false, status: 409 });
+  expect((await shop.publish(bo, fileClip(3), "en", file({ hash: "c".repeat(64) }))).ok).toBe(true);
 });
 
-test("an abandoned upload gives its place back after a while", async () => {
-  let clock = 0;
-  const shop = createWorkshop(createMemoryWorkshopStore(), { videos: true, now: () => new Date(clock) });
-  for (const p of [ada, bo]) await shop.upload(p, "video", mp4.length, async () => mp4);
-  expect((await shop.upload(cy, "video", mp4.length, async () => mp4)).ok).toBe(false);
-  clock = 3 * 60_000;
-  expect((await shop.upload(cy, "video", mp4.length, async () => mp4)).ok).toBe(true);
+test("only its maker can move a link, and the fingerprint stays", async () => {
+  const { shop } = setup();
+  const done = await shop.publish(ada, fileClip(), "en", file());
+  if (!done.ok) throw new Error(done.error);
+  const { id } = done.listing;
+  const moved = "https://www.dropbox.com/scl/fi/abc/x.mp4?rlkey=k&dl=0";
+  expect((await shop.relink(bo, id, moved)).ok).toBe(false);
+  expect((await shop.relink(ada, id, "https://evil.com")).ok).toBe(false);
+  expect(await shop.relink(ada, id, moved)).toMatchObject({ ok: true, listing: { file: { url: moved, hash: "a".repeat(64) } } });
+});
+
+test("hiding a Clip hides its picture from the public, and taking it down erases the picture and link", async () => {
+  const { shop } = setup();
+  const done = await shop.publish(ada, fileClip(), "en", file(), JPEG);
+  if (!done.ok) throw new Error(done.error);
+  const { id } = done.listing;
+  for (const r of [bo, cy, di]) await shop.report(r, id, "broken", "");
+  expect(await shop.still(id)).toBeNull();
+  expect((await shop.review(mod))?.reported[0].listing.still).toBe(JPEG);
+  await shop.decide(mod, id, "remove");
+  const gone = (await shop.mine(ada)).listings[0];
+  expect(gone.still).toBeUndefined();
+  expect(gone.file?.url).toBe("");
+  expect((await shop.publish(bo, fileClip(5), "en", file())).ok).toBe(false);
+});
+
+test("reviewers see how much waits, and nobody else can reach the review or messages", async () => {
+  const { shop, publish } = setup();
+  const contact = createContact(createMemoryContactStore());
+  const go = (by: Visitor | null, method: string, path: string) => workshopRoute(shop, contact, by, method, new URL(`http://x/api/workshop/${path}`), async () => ({}));
+  const { id } = await publish();
+  await shop.report(bo, id, "spam", "");
+  await contact.send("ip", { topic: "other", message: "Hello, I have a question." });
+  expect((await go(mod, "GET", "mine")).body).toMatchObject({ waiting: 2 });
+  expect((await go(ada, "GET", "mine")).body).not.toHaveProperty("waiting");
+  expect((await go(ada, "GET", "review")).status).toBe(404);
+  expect((await go(null, "GET", "review")).status).toBe(401);
+  const review = (await go(mod, "GET", "review")).body as { messages: { id: string }[] };
+  expect(review.messages).toHaveLength(1);
+  expect((await go(ada, "DELETE", `messages/${review.messages[0].id}`)).status).toBe(403);
+  expect((await go(mod, "DELETE", `messages/${review.messages[0].id}`)).status).toBe(200);
 });

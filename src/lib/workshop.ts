@@ -1,6 +1,7 @@
 /** What the Workshop's pages and server agree on. */
 import type { Clip } from "../game/types";
 import type { Persona } from "./accountName";
+import type { Message } from "./contact";
 
 export const LANGUAGES: Record<string, string> = {
   en: "English",
@@ -31,7 +32,8 @@ export const REPORT_REASONS = {
   sexual: "Sexual content",
   violent: "Graphic violence",
   copied: "Copied from someone else",
-  spam: "Spam or broken",
+  broken: "The video or download doesn't work",
+  spam: "Spam",
   other: "Something else",
 } as const;
 export type ReportReason = keyof typeof REPORT_REASONS;
@@ -44,17 +46,17 @@ export const MAX_NOTE = 300;
 export const HIDE_AFTER = 3;
 export const PAGE_SIZE = 24;
 const MB = 1024 * 1024;
-/** Supabase's free plan takes files up to 50 MB and holds 1 GB in all, shared with Kept Dubs. */
+/** A Room takes videos up to this size, so a bigger Clip couldn't be played. */
 export const MAX_VIDEO_BYTES = 40 * MB;
-export const MAX_ACCOUNT_BYTES = 150 * MB;
-export const MAX_POSTER_BYTES = 300 * 1024;
-export const megabytes = (n: number) => `${Math.round(n / MB)} MB`;
+/** The video, a music track, and the Script. */
+export const MAX_FILE_BYTES = 2 * MAX_VIDEO_BYTES + 8 * MB;
+export const MAX_STILL_BYTES = 40 * 1024;
+export const megabytes = (n: number) => `${Math.max(1, Math.round(n / MB))} MB`;
 
 export type Source = "youtube" | "file";
 export const sourceOf = (clip: Clip): Source => (clip.videoUrl.startsWith("youtube:") ? "youtube" : "file");
-export type Part = "video" | "stem" | "poster";
-export const isPart = (p: unknown): p is Part => p === "video" || p === "stem" || p === "poster";
-export const fileUrl = (id: string, part: Part) => `/api/workshop/${id}/files/${part}`;
+/** A fingerprint of the whole Clip file, so a changed one can be told apart. */
+export const isFingerprint = (h: unknown): h is string => typeof h === "string" && /^[0-9a-f]{64}$/.test(h);
 
 export const isLanguage = (l: unknown): l is string => typeof l === "string" && Object.hasOwn(LANGUAGES, l);
 export const isReason = (r: unknown): r is ReportReason => typeof r === "string" && Object.hasOwn(REPORT_REASONS, r);
@@ -72,8 +74,10 @@ export interface Listing {
   /** Only its maker and reviewers see anything but "live". */
   state: ListingState;
   mine?: boolean;
-  /** For a Video file Clip: the size of its files, and which extras came with the video. */
-  files?: { bytes: number; stem: boolean; poster: boolean };
+  /** For a Video file Clip: where its maker keeps the file. */
+  file?: { url: string; bytes: number; hash: string };
+  /** For a Video file Clip: its picture. */
+  still?: string;
 }
 
 export interface ListingPage {
@@ -89,6 +93,8 @@ export interface MyWorkshop {
   listings: (Listing & { sourceId: string })[];
   reviewer: boolean;
   blocked: boolean;
+  /** For reviewers: how many reports and messages wait. */
+  waiting?: number;
 }
 
 export interface Reported {
@@ -99,6 +105,7 @@ export interface Reported {
 export interface Review {
   reported: Reported[];
   blocked: { id: string; name: string }[];
+  messages: Message[];
 }
 
 /** Why a Clip can't go in the Workshop, or null. */
@@ -108,10 +115,6 @@ export function publishProblem(clip: Clip): string | null {
   if (clip.lines.some((l) => l.text.length > MAX_LINE)) return `Lines in the Workshop can be up to ${MAX_LINE} characters. Shorten the longest one first.`;
   if (clip.roles.some((r) => r.name.length > MAX_ROLE_NAME)) return `Role names in the Workshop can be up to ${MAX_ROLE_NAME} characters. Shorten the longest one first.`;
   return null;
-}
-
-export function sizeProblem(bytes: number): string | null {
-  return bytes > MAX_VIDEO_BYTES ? `This Clip is ${megabytes(bytes)}. The Workshop takes up to ${megabytes(MAX_VIDEO_BYTES)}, so trim it shorter first.` : null;
 }
 
 /** The player's own copy of a published Clip. */

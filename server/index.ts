@@ -13,10 +13,11 @@ import { WebSocketServer, WebSocket } from "ws";
 import { createAccountService, MAX_SCRIPT_BYTES, type AccountService, type Person } from "../src/server/accounts";
 import { parseAction } from "../src/server/actions";
 import { roomForViewer } from "../src/game/view";
+import { createContact, createMemoryContactStore, type Contact } from "../src/server/contact";
 import { createGuessLimit } from "../src/server/guessLimit";
 import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
 import { createSupabaseAccountStore } from "../src/server/supabaseAccounts";
-import { createSupabaseWorkshopStore, createVisitorLookup, workshopTablesExist } from "../src/server/supabaseWorkshop";
+import { createSupabaseContactStore, createSupabaseWorkshopStore, createVisitorLookup, workshopTablesExist } from "../src/server/supabaseWorkshop";
 import { createMemoryWorkshopStore, createWorkshop, MAX_LISTING_BYTES, type Visitor, type Workshop } from "../src/server/workshop";
 import { workshopRoute } from "../src/server/workshopRoutes";
 
@@ -75,25 +76,24 @@ function accounts(): AccountService | null {
   return accountService;
 }
 
-let workshop: Promise<Workshop | null> | null = null;
+interface OpenWorkshop {
+  shop: Workshop;
+  contact: Contact;
+}
+let workshop: Promise<OpenWorkshop | null> | null = null;
 let workshopAsked = 0;
 let visitorFor: ((token: string) => Promise<Visitor | null>) | null = null;
 /** Null until the Workshop's tables exist. A development server holds it in memory meanwhile, so it can be tried. */
-function openWorkshop(): Promise<Workshop | null> {
+function openWorkshop(): Promise<OpenWorkshop | null> {
   const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: secret } = process.env;
   if (!accounts() || !url || !secret) return Promise.resolve(null);
   visitorFor ??= createVisitorLookup(url, secret);
-  // Storing videos was shelved in favor of links, so this stays off. See .scratch/workshop/implementation-notes.md.
-  const videos = process.env.WORKSHOP_VIDEOS === "on";
   if (workshop && (workshopAsked === 0 || Date.now() - workshopAsked < 60_000)) return workshop;
   workshopAsked = 0;
   workshop = workshopTablesExist(url, secret).then(
     (there) => {
-      if (there) {
-        const mb = Number(process.env.WORKSHOP_STORAGE_MB);
-        return createWorkshop(createSupabaseWorkshopStore(url, secret), { videos, ...(mb > 0 && { maxBytes: mb * 1024 * 1024 }) });
-      }
-      if (dev) return createWorkshop(createMemoryWorkshopStore(), { trial: true, videos });
+      if (there) return { shop: createWorkshop(createSupabaseWorkshopStore(url, secret)), contact: createContact(createSupabaseContactStore(url, secret)) };
+      if (dev) return { shop: createWorkshop(createMemoryWorkshopStore(), { trial: true }), contact: createContact(createMemoryContactStore()) };
       workshopAsked = Date.now();
       return null;
     },
@@ -108,41 +108,31 @@ function openWorkshop(): Promise<Workshop | null> {
 /** Account changes reach the Workshop too. The account change stands even if this fails. */
 async function tellWorkshop(tell: (shop: Workshop) => Promise<unknown>) {
   try {
-    const shop = await openWorkshop();
-    if (shop) await tell(shop);
+    const open = await openWorkshop();
+    if (open) await tell(open.shop);
   } catch (err) {
     console.error("Workshop:", err instanceof Error ? err.message : err);
   }
 }
 
 async function handleWorkshop(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
-  if (!/^\/api\/workshop(\/|$)/.test(url.pathname)) return false;
-  const shop = await openWorkshop();
-  if (url.pathname === "/api/workshop/open" && req.method === "GET") return json(res, 200, { open: Boolean(shop) }), true;
-  if (!shop || !visitorFor) return json(res, 503, { error: "The Workshop isn't open yet." }), true;
+  const p = url.pathname;
+  const contacting = p === "/api/contact";
+  if (!contacting && !/^\/api\/workshop(\/|$)/.test(p)) return false;
+  const open = await openWorkshop();
+  if (p === "/api/workshop/open" && req.method === "GET") return json(res, 200, { open: Boolean(open) }), true;
+  if (!open || !visitorFor) return json(res, 503, { error: contacting ? "Messages can't be sent from this server yet." : "The Workshop isn't open yet." }), true;
+  if (contacting) {
+    if (req.method !== "POST") return json(res, 404, { error: "Not found" }), true;
+    const done = await open.contact.send(ipOf(req), (await readJson(req, 16 * 1024)) ?? {});
+    return json(res, done.ok ? 200 : done.status, done), true;
+  }
   const who = await visitorFor(header(req, "authorization").replace(/^Bearer /, ""));
-  const { status, body, file } = await workshopRoute(shop, who, req.method ?? "GET", url, async () => (await readJson(req, MAX_LISTING_BYTES * 2)) ?? {}, {
-    size: Number(header(req, "content-length")) || 0,
-    read: (limit) =>
-      new Promise((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        req.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          // Keep reading past the limit without holding it, so the browser gets the answer.
-          if (size <= limit) chunks.push(chunk);
-        });
-        req.on("end", () => resolve(size > limit ? null : Buffer.concat(chunks)));
-        req.on("error", reject);
-        req.on("close", () => resolve(null));
-      }),
-  });
-  if (file && "url" in file) {
-    res.writeHead(302, { location: file.url, "cache-control": "private, max-age=600" });
-    res.end();
-  } else if (file) {
-    res.writeHead(200, { "content-type": file.type, "content-length": file.bytes.length, "x-content-type-options": "nosniff", "cache-control": "private, max-age=600" });
-    res.end(file.bytes);
+  const { status, body, picture } = await workshopRoute(open.shop, open.contact, who, req.method ?? "GET", url, async () => (await readJson(req, MAX_LISTING_BYTES * 2)) ?? {});
+  if (picture) {
+    // Short, so a picture that's taken down doesn't linger.
+    res.writeHead(200, { "content-type": picture.type, "content-length": picture.bytes.length, "x-content-type-options": "nosniff", "cache-control": "public, max-age=300" });
+    res.end(picture.bytes);
   } else json(res, status, body);
   return true;
 }
@@ -374,7 +364,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   const p = url.pathname;
   if (p.startsWith("/api/") || p.startsWith("/media/")) {
     if (!originOk(req)) return json(res, 403, { error: "Origin is not allowed." }), true;
-    if (p.startsWith("/api/") && !/^\/api\/workshop\/[^/]+\/files\/poster$/.test(p) && rateLimited(req)) return json(res, 429, { error: "Too many requests." }), true;
+    if (p.startsWith("/api/") && !/^\/api\/workshop\/[^/]+\/still$/.test(p) && rateLimited(req)) return json(res, 429, { error: "Too many requests." }), true;
   }
 
   try {
@@ -664,7 +654,10 @@ app.prepare().then(() => {
   server.on("close", () => clearInterval(beat));
   const stop = () => {
     service.save();
-    server.close();
+    // Open Rooms hold their connections, so closing never finishes by itself. Players reconnect to the next server.
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    setTimeout(() => process.exit(0), 3000).unref();
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);

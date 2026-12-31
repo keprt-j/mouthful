@@ -136,10 +136,11 @@ export function RecordView({
   const capturing = useRef(false);
   const heardLines = useRef(new Set<string>());
   const [mode, setMode] = useState<"listen" | "ready" | "recording" | "saving">("ready");
-  const [nowMs, setNowMs] = useState(0);
+  const playheadRef = useRef(0);
   const [original, setOriginal] = useState<number[]>([]);
   const [live, setLive] = useState<number[] | null>(null);
   const liveRef = useRef<number[] | null>(null);
+  const livePaint = useRef(0);
   const [savedWaves, setSavedWaves] = useState<Record<string, number[]>>({});
   const { toast } = useToasts();
   const latest = useRef({ room, savedWaves });
@@ -234,17 +235,19 @@ export function RecordView({
     let frame = 0;
     const tick = () => {
       const ms = clockRef.current?.getCurrentMs() ?? 0;
-      setNowMs(ms);
+      playheadRef.current = line ? Math.max(0, Math.min(1, (ms - line.startMs) / Math.max(1, line.endMs - line.startMs))) : 0;
       if (capturing.current && analyser.current) {
         const t = line ? (ms - line.startMs) / Math.max(1, line.endMs - line.startMs) : 0;
         const level = levelFromAnalyser(analyser.current);
         // Drawn bigger than the real level, so a quiet voice still visibly lands.
         recButton.current?.style.setProperty("--level", Math.min(1, level * 1.8).toFixed(3));
-        setLive((prev) => {
-          const next = writeLevelAt(prev ?? Array.from({ length: original.length || 64 }, () => 0), t, level);
-          liveRef.current = next;
-          return next;
-        });
+        const next = writeLevelAt(liveRef.current ?? Array.from({ length: original.length || 64 }, () => 0), t, level);
+        liveRef.current = next;
+        // The waveform reads the ref. React only needs a slower copy for the rest of the booth.
+        if (performance.now() - livePaint.current > 50) {
+          livePaint.current = performance.now();
+          setLive(next);
+        }
       }
       frame = requestAnimationFrame(tick);
     };
@@ -340,7 +343,7 @@ export function RecordView({
     );
   }
 
-  const playhead = Math.max(0, Math.min(1, (nowMs - line.startMs) / (line.endMs - line.startMs)));
+  const playhead = mode === "listen" || mode === "recording" ? playheadRef.current : hasTake ? 1 : 0;
   const inTurns = room.recordingMode === "inTurns";
   const story = assignedLines(room);
   const at = inTurns ? story.findIndex((l) => l.id === line.id) : lineIndex;
@@ -368,7 +371,7 @@ export function RecordView({
         </span>
         <p>{line.text}</p>
       </motion.div>
-      <Waveform original={original} live={takeWave} playhead={mode === "listen" || mode === "recording" ? playhead : hasTake ? 1 : 0} />
+      <Waveform original={original} live={takeWave} playhead={playhead} playheadRef={playheadRef} moving={mode === "listen" || mode === "recording"} />
       <div className="dock booth-dock">
         <button type="button" className="side-btn" onClick={() => hearLineOnce(line)} disabled={!canHear || mode !== "ready"}>
           <SpeakerWaveIcon className="icon-m" aria-hidden="true" />

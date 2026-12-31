@@ -604,7 +604,7 @@ const MetaBalls = ({
         resizePending = false;
         applyResize();
       }
-      if (!visible) return;
+      if (!visible || document.hidden) return;
       if (last) keepPace((now - last) / 1000);
       const dt = Math.min(0.05, last ? (now - last) / 1000 : 1 / 60);
       last = now;
@@ -623,14 +623,21 @@ const MetaBalls = ({
       }
       if (dirty) draw();
       // Nothing left to move, so stop asking for frames.
-      if (held) return;
+      if (held || reduced) return;
       raf = requestAnimationFrame(frame);
     };
 
     const start = () => {
-      if (raf || !visible) return;
+      if (raf || !visible || document.hidden) return;
       last = 0;
       raf = requestAnimationFrame(frame);
+    };
+
+    const onHide = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else start();
     };
 
     const onMove = (event: PointerEvent) => {
@@ -664,6 +671,7 @@ const MetaBalls = ({
     window.addEventListener('pointerout', onLeave);
     window.addEventListener('pointerup', onLift);
     window.addEventListener('pointercancel', onLift);
+    document.addEventListener('visibilitychange', onHide);
 
     if (reduced) {
       applyResize();
@@ -689,6 +697,7 @@ const MetaBalls = ({
       window.removeEventListener('pointerout', onLeave);
       window.removeEventListener('pointerup', onLift);
       window.removeEventListener('pointercancel', onLift);
+      document.removeEventListener('visibilitychange', onHide);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
       engineRef.current = null;

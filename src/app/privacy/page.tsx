@@ -23,7 +23,9 @@ export default function PrivacyPage() {
         <h2>Kept Dubs and your voice</h2>
         <p>Anyone in a Room who is signed in can keep its last Dub. That stores the recordings and names of everyone who voiced it, and only the people who kept it can open it. If your voice is in one, you can remove it from the <a href="/account">account page</a>, without signing in, in the browser you recorded with. Clearing that browser's data loses this option.</p>
         <h2>The Workshop</h2>
-        <p>A Clip you publish is public, along with the name and avatar you picked for your account. Browsing the Workshop loads preview pictures from YouTube. If you report a Clip, we store the report with your account. Reviewers see the report, and the Clip's maker never sees who sent it.</p>
+        <p>A Clip you publish is public, along with the name and avatar you picked for your account. Browsing the Workshop loads preview pictures from YouTube. For a Video file Clip we keep the link you gave, the file's size and fingerprint, and one small picture from the video, but never the video. Downloading one takes you to Google Drive or Dropbox, which have their own privacy rules. If you report a Clip, we store the report with your account. Reviewers see the report, and the Clip's maker never sees who sent it.</p>
+        <h2>Messages to us</h2>
+        <p>The <a href="/contact">contact form</a> stores what you write, and your email address if you give one. Only reviewers can read it. We delete it once it's dealt with.</p>
         <h2>Deleting</h2>
         <p>Deleting a Dub removes the recordings once nobody else has kept it. Deleting your account, from the menu on the account page, removes your scripts, the Clips you published, the reports you sent, and the Dubs only you kept. Copies other people added from the Workshop stay with them.</p>
         <p>

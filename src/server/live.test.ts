@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { testClip } from "../game/fixtures";
 import { hashKey } from "./accounts";
-import { createRoomService, MAX_ROOM_CLIPS, writeUpload } from "./live";
+import { createRoomService, FREE_VOLUME_BYTES, MAX_MEDIA_BYTES, MAX_ROOM_CLIPS, MAX_ROOM_MEDIA_BYTES, MAX_ROOM_TAKE_BYTES, MAX_STORED_BYTES, writeUpload } from "./live";
 
 const dirs: string[] = [];
 
@@ -25,6 +25,12 @@ afterEach(() => {
 });
 
 describe("live Room", () => {
+  test("Room files stay inside the Railway Free volume", () => {
+    expect(MAX_STORED_BYTES).toBeLessThan(FREE_VOLUME_BYTES);
+    expect(MAX_ROOM_MEDIA_BYTES + MAX_ROOM_TAKE_BYTES).toBeLessThanOrEqual(MAX_STORED_BYTES);
+    expect(MAX_MEDIA_BYTES).toBeLessThanOrEqual(MAX_ROOM_MEDIA_BYTES);
+  });
+
   test("creating a Room returns a code and Host key, with no Players yet", () => {
     const rooms = service();
     const { code, hostKey } = rooms.create();

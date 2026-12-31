@@ -1,15 +1,17 @@
 "use client";
 
-import { ArrowLeftIcon } from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ArrowLeftIcon, ArrowTopRightOnSquareIcon, EnvelopeIcon } from "@heroicons/react/24/solid";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { ClipArt } from "@/components/Clips";
 import { BlockForm, count, Maker, said, Script } from "@/components/Workshop";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
 import { leaveFast, spring } from "@/components/ui/motionPresets";
 import { useToasts } from "@/components/ui/Toasts";
 import { accountFetch, Refused, useAccount } from "@/lib/account";
+import { readClipLink } from "@/lib/clipLink";
+import { TOPICS, type Message } from "@/lib/contact";
 import { LANGUAGES, REPORT_REASONS, type Listing, type Reported, type Review } from "@/lib/workshop";
 import { youtubeWatchUrl } from "@/lib/youtubeClip";
 
@@ -59,6 +61,26 @@ export default function ReviewPage() {
     );
   }
 
+  function settle(m: Message) {
+    const back = () => setLeaving((ids) => ids.filter((id) => id !== m.id));
+    setLeaving((ids) => [...ids, m.id]);
+    undoable(
+      "Message deleted",
+      () =>
+        void accountFetch(`/api/workshop/messages/${m.id}`, { method: "DELETE" })
+          .then(() => {
+            setReview((r) => r && { ...r, messages: r.messages.filter((x) => x.id !== m.id) });
+            back();
+          })
+          .catch((err) => {
+            back();
+            toast({ text: said(err, "That didn't work. Try again."), tone: "bad" });
+          }),
+      back,
+    );
+  }
+
+  const messages = review?.messages.filter((m) => !leaving.includes(m.id)) ?? [];
   const waiting = review?.reported.filter((r) => !leaving.includes(r.listing.id));
   const shut = refused || account.state === "out" || account.state === "off";
 
@@ -68,7 +90,7 @@ export default function ReviewPage() {
         <a className="icon-btn" href="/workshop" aria-label="Back to the Workshop">
           <ArrowLeftIcon className="icon-m" aria-hidden="true" />
         </a>
-        <h1>Review reports</h1>
+        <h1>Review</h1>
       </header>
       {shut ? (
         <p className="muted">This page is for the people who review Workshop reports.</p>
@@ -85,11 +107,11 @@ export default function ReviewPage() {
       ) : (
         <>
           <h2 className="sticky-title">
-            Waiting <span className="count">{waiting.length}</span>
+            Reports <span className="count">{waiting.length}</span>
           </h2>
           {waiting.length === 0 && (
             <section className="panel empty">
-              <h3>Nothing to review</h3>
+              <h3>No reports</h3>
               <p className="muted">When players report a Clip, it lands here.</p>
             </section>
           )}
@@ -100,9 +122,18 @@ export default function ReviewPage() {
                 const { clip } = listing;
                 return (
                   <motion.li key={listing.id} layout className="panel review" exit={{ opacity: 0, scale: 0.96, transition: leaveFast }} transition={spring}>
-                    <a href={youtubeWatchUrl(clip.videoUrl, clip.sourceStartMs)} target="_blank" rel="noreferrer" aria-label={`Watch ${clip.title} on YouTube`}>
-                      <ClipArt clip={clip} />
-                    </a>
+                    <div className="stack">
+                      <ClipArt clip={clip} poster={listing.still} />
+                      {listing.file ? (
+                        <LinkButton icon={ArrowDownTrayIcon} href={readClipLink(listing.file.url)?.url} target="_blank" rel="noopener noreferrer">
+                          Open on {readClipLink(listing.file.url)?.site}
+                        </LinkButton>
+                      ) : (
+                        <LinkButton icon={ArrowTopRightOnSquareIcon} href={youtubeWatchUrl(clip.videoUrl, clip.sourceStartMs)} target="_blank" rel="noreferrer">
+                          Watch on YouTube
+                        </LinkButton>
+                      )}
+                    </div>
                     <div className="stack">
                       <h3>{clip.title}</h3>
                       <div className="row">
@@ -135,6 +166,40 @@ export default function ReviewPage() {
                   </motion.li>
                 );
               })}
+            </AnimatePresence>
+          </ul>
+          <h2 className="sticky-title">
+            Messages <span className="count">{messages.length}</span>
+          </h2>
+          {messages.length === 0 && (
+            <section className="panel empty">
+              <h3>No messages</h3>
+              <p className="muted">What people send from the contact form lands here.</p>
+            </section>
+          )}
+          <ul className="stack">
+            <AnimatePresence mode="popLayout" initial={false}>
+              {messages.map((m) => (
+                <motion.li key={m.id} layout className="panel stack" exit={{ opacity: 0, scale: 0.96, transition: leaveFast }} transition={spring}>
+                  <div className="split">
+                    <h3>{TOPICS[m.topic]}</h3>
+                    <time className="small muted" dateTime={m.at}>
+                      {new Date(m.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+                    </time>
+                  </div>
+                  <p className="message">{m.message}</p>
+                  {!m.email && <p className="small muted">They didn't leave an email address.</p>}
+                  <div className="row">
+                    {m.email && (
+                      <LinkButton icon={EnvelopeIcon} href={`mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Your message to Mouthful")}`}>
+                        {`Write to ${m.email}`}
+                      </LinkButton>
+                    )}
+                    {m.listing && <LinkButton href={`/workshop?clip=${m.listing}`}>See the Clip</LinkButton>}
+                    <Button onClick={() => settle(m)}>Delete message</Button>
+                  </div>
+                </motion.li>
+              ))}
             </AnimatePresence>
           </ul>
           {review && review.blocked.length > 0 && (

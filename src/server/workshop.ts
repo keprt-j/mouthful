@@ -1,26 +1,18 @@
 /**
- * The Workshop: Clips people publish for anyone to add to My Clips. A Video file Clip's files are stored beside its Script.
+ * The Workshop: Clips people publish for anyone to add to My Clips. A Video file Clip is a link to wherever its maker keeps the file.
  *
  * Every rule lives here. The store only holds rows. This is the one server, so it keeps the listings in
  * memory and writes each change through, which keeps browsing and search cheap.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { scriptOf } from "../game/script";
 import type { Clip } from "../game/types";
 import { tidyName, type Persona } from "../lib/accountName";
-import { MAX_ACCOUNT_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES, megabytes, sizeProblem, sourceOf, type Part, type Source } from "../lib/workshop";
-import { HIDE_AFTER, isLanguage, isReason, MAX_NOTE, MAX_PUBLISHED, PAGE_SIZE, publishProblem, type Listing, type ListingPage, type ListingState, type MyWorkshop, type ReportReason, type Review } from "../lib/workshop";
-
-import { sniff } from "./workshopFiles";
+import { readClipLink } from "../lib/clipLink";
+import { HIDE_AFTER, isFingerprint, isLanguage, isReason, MAX_FILE_BYTES, MAX_NOTE, MAX_PUBLISHED, MAX_STILL_BYTES, megabytes, PAGE_SIZE, publishProblem, sourceOf, type Listing, type ListingPage, type ListingState, type MyWorkshop, type ReportReason, type Review, type Source } from "../lib/workshop";
 
 export const MAX_LISTINGS = 5000;
 export const MAX_LISTING_BYTES = 96 * 1024;
-/** Leaves room in Supabase's free 1 GB for Kept Dubs. */
-export const MAX_STORED_VIDEO_BYTES = 700 * 1024 * 1024;
-/** The next part, or the Script, follows straight away. Anything older was abandoned. */
-const HOLD_MS = 2 * 60_000;
-/** Uploads are held in memory beside every open Room, so only this many people send one at a time. */
-export const MAX_SENDING = 2;
 export const MAX_PER_HOUR = 10;
 
 export interface ListingRow {
@@ -35,18 +27,16 @@ export interface ListingRow {
   /** A reviewer looked and kept it, so more reports wait for them instead of hiding it again. */
   cleared: boolean;
   publishedAt: string;
-  files?: StoredFiles | null;
+  link?: FileLink | null;
+  still?: string | null;
 }
 
-/** Files live at `<listing id>/<part>`. Once `gone`, only the record of them is left. */
-export interface StoredFiles {
+/** Only the link itself can change afterwards. The file behind it must stay the one that was published. */
+export interface FileLink {
+  url: string;
   bytes: number;
   hash: string;
-  types: Partial<Record<Part, string>>;
-  gone?: boolean;
 }
-
-export type FileAt = { url: string } | { bytes: Buffer };
 
 export interface ReportRow {
   listing: string;
@@ -69,9 +59,6 @@ export interface WorkshopStore {
   clearReports(listing: string): Promise<void>;
   block(row: BlockRow): Promise<void>;
   unblock(owner: string): Promise<void>;
-  putFile(path: string, bytes: Buffer, type: string): Promise<void>;
-  file(path: string): Promise<FileAt | null>;
-  removeFiles(paths: string[]): Promise<void>;
 }
 
 export interface Visitor {
@@ -83,18 +70,29 @@ export interface Visitor {
 
 type Done<T = object> = ({ ok: true } & T) | { ok: false; error: string; status: number };
 const fail = (error: string, status = 400) => ({ ok: false as const, error, status });
-const YOUTUBE_ONLY = "The Workshop only takes YouTube Clips for now.";
+const BAD_LINK = "Paste a link to the file on Google Drive or Dropbox.";
 const GONE = "That Clip isn't in the Workshop any more.";
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const words = (clip: Clip) => plain(clip.lines.map((l) => l.text).join(" ")).replace(/[^\p{L}\p{N}]+/gu, "");
-const sameScript = (a: Clip, b: Clip) => a.videoUrl === b.videoUrl && words(a) === words(b);
-const pathsOf = (l: ListingRow) => (l.files && !l.files.gone ? Object.keys(l.files.types).map((part) => `${l.id}/${part}`) : []);
-const held = (l: ListingRow) => (l.files && !l.files.gone ? l.files.bytes : 0);
+/** Files get saved again under new names, so the same words at the same length count as the same Clip. */
+const sameClip = (a: Clip, b: Clip) => a.videoUrl === b.videoUrl && words(a) === words(b) && (a.videoUrl !== "" || a.durationMs === b.durationMs);
+
+const STILL = /^data:(image\/(?:jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
+/** A small picture that really is one, whatever it says it is. */
+function readStill(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > MAX_STILL_BYTES * 1.4) return null;
+  const found = STILL.exec(raw);
+  if (!found) return null;
+  const b = Buffer.from(found[2], "base64");
+  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  const webp = b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP";
+  return b.length <= MAX_STILL_BYTES && (found[1] === "image/jpeg" ? jpeg : webp) ? raw : null;
+}
 
 export type Workshop = ReturnType<typeof createWorkshop>;
 
-export function createWorkshop(store: WorkshopStore, { trial = false, now = () => new Date(), maxBytes = MAX_STORED_VIDEO_BYTES, videos = false } = {}) {
+export function createWorkshop(store: WorkshopStore, { trial = false, now = () => new Date() } = {}) {
   const listings = new Map<string, ListingRow>();
   const reports = new Map<string, ReportRow[]>();
   const blocked = new Map<string, BlockRow>();
@@ -128,31 +126,13 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
     await store.putListing(row);
     listings.set(row.id, row);
   }
-  /** Files sent ahead of the Script they belong to. One set per person, dropped if the Script never comes. */
-  const staged = new Map<string, { at: number; parts: Map<string, { part: Part; bytes: Buffer; type: string }> }>();
-  /** People whose upload is arriving now. Their place is taken before any of it is read. */
-  const arriving = new Set<string>();
-
-  async function dropFiles(l: ListingRow) {
-    const paths = pathsOf(l);
-    if (paths.length) await store.removeFiles(paths);
-  }
+  /** Its picture and link go. The Script stays on record, so it can't be published again. */
   async function takeDown(l: ListingRow) {
-    await put({ ...l, state: "removed", ...(l.files && { files: { ...l.files, gone: true } }) });
-    await dropFiles(l);
+    await put({ ...l, state: "removed", still: null, link: l.link && { ...l.link, url: "" } });
     await clear(l.id);
-  }
-  function roomFor(owner: string, bytes: number) {
-    const big = sizeProblem(bytes);
-    if (big) return fail(big, 413);
-    if (all().filter((l) => l.owner === owner).reduce((n, l) => n + held(l), 0) + bytes > MAX_ACCOUNT_BYTES) return fail(`You can store ${megabytes(MAX_ACCOUNT_BYTES)} of video in the Workshop. Remove a Clip to make room.`, 413);
-    if (all().reduce((n, l) => n + held(l), 0) + bytes > maxBytes) return fail("The Workshop has no room for more videos right now. YouTube Clips can still be published.", 507);
-    return null;
   }
 
   async function drop(id: string) {
-    const l = listings.get(id);
-    if (l) await dropFiles(l);
     await store.removeListing(id);
     listings.delete(id);
     reports.delete(id);
@@ -171,7 +151,9 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
     publishedAt: l.publishedAt,
     state: l.state,
     ...(who === l.owner && { mine: true }),
-    ...(l.files && { files: { bytes: l.files.bytes, stem: Boolean(l.files.types.stem), poster: Boolean(l.files.types.poster) && !l.files.gone } }),
+    ...(l.link && { file: l.link }),
+    // Only its maker and reviewers see one that isn't live, and a picture's address can't ask who's looking.
+    ...(l.still && { still: l.state === "live" ? `/api/workshop/${l.id}/still` : l.still }),
   });
 
   return {
@@ -204,50 +186,14 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
       };
     },
 
-    async file(id: string, part: Part, who: Visitor | null): Promise<(FileAt & { type: string }) | null> {
+    async still(id: string): Promise<{ bytes: Buffer; type: string } | null> {
       await ready();
       const l = listings.get(id);
-      const type = l?.files && !l.files.gone ? l.files.types[part] : undefined;
-      if (!l || !type || !(l.state === "live" || l.owner === who?.id || who?.reviewer)) return null;
-      const at = await store.file(`${id}/${part}`);
-      return at && { ...at, type };
+      const found = l?.state === "live" && l.still ? STILL.exec(l.still) : null;
+      return found && { type: found[1], bytes: Buffer.from(found[2], "base64") };
     },
 
-    /** `size` is what the browser says is coming. `read` isn't called until there's a place for it, and gives null if it was too big or stopped. */
-    async upload(who: Visitor, part: Part, size: number, read: () => Promise<Buffer | null>): Promise<Done<{ upload: string }>> {
-      if (!videos) return fail(YOUTUBE_ONLY, 403);
-      await ready();
-      if (!who.persona) return fail("Pick a name for your account before publishing.", 403);
-      if (blocked.has(who.id)) return fail("This account can't publish to the Workshop.", 403);
-      if (part === "poster" && size > MAX_POSTER_BYTES) return fail("That preview picture is too large.", 413);
-      const full = roomFor(who.id, size);
-      if (full) return full;
-      for (const [owner, s] of staged) if (!arriving.has(owner) && now().getTime() - s.at > HOLD_MS) staged.delete(owner);
-      if (arriving.has(who.id)) return fail("You're already uploading a Clip. Wait for it to finish.", 409);
-      if (!staged.has(who.id) && new Set([...staged.keys(), ...arriving]).size >= MAX_SENDING) return fail("Other people are uploading videos right now. Try again in a minute.", 503);
-      // Nothing may wait between the check above and this, or two uploads could take the same place.
-      arriving.add(who.id);
-      let bytes: Buffer | null;
-      try {
-        bytes = await read();
-      } finally {
-        arriving.delete(who.id);
-      }
-      if (!bytes) return fail(`The upload stopped, or the file is over ${megabytes(MAX_VIDEO_BYTES)}.`, 413);
-      const over = roomFor(who.id, bytes.length);
-      if (over) return over;
-      const type = sniff(part, bytes);
-      if (!type) return fail(part === "video" ? "The Workshop takes MP4, WebM and MOV videos." : part === "stem" ? "The Workshop can't take that kind of music file." : "That preview picture can't be used.", 415);
-      const set = staged.get(who.id) ?? { at: 0, parts: new Map() };
-      for (const [key, s] of set.parts) if (s.part === part) set.parts.delete(key);
-      const upload = randomUUID();
-      set.parts.set(upload, { part, bytes, type });
-      set.at = now().getTime();
-      staged.set(who.id, set);
-      return { ok: true, upload };
-    },
-
-    publish: (who: Visitor, raw: unknown, language: unknown, uploads?: unknown): Promise<Done<{ listing: Listing }>> =>
+    publish: (who: Visitor, raw: unknown, language: unknown, file?: unknown, still?: unknown): Promise<Done<{ listing: Listing }>> =>
       change(async () => {
         if (!who.persona) return fail("Pick a name for your account before publishing.", 403);
         if (blocked.has(who.id)) return fail("This account can't publish to the Workshop.", 403);
@@ -256,30 +202,26 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
         if (!source) return fail("That isn't a Clip.");
         const problem = publishProblem(source);
         if (problem) return fail(problem);
-        if (!videos && sourceOf(source) === "file") return fail(YOUTUBE_ONLY, 403);
         const id = randomUUID();
-        const sent = (uploads && typeof uploads === "object" ? uploads : {}) as Partial<Record<Part, unknown>>;
-        const parts = (["video", "stem", "poster"] as Part[]).flatMap((part) => {
-          const s = typeof sent[part] === "string" ? staged.get(who.id)?.parts.get(sent[part] as string) : undefined;
-          return s?.part === part && sourceOf(source) === "file" ? [s] : [];
-        });
-        const video = parts.find((s) => s.part === "video");
-        if (sourceOf(source) === "file" && !video) return fail("The video didn't arrive. Try publishing again.");
-        const files: StoredFiles | null = video
-          ? { bytes: parts.reduce((n, s) => n + s.bytes.length, 0), hash: createHash("sha256").update(video.bytes).digest("hex"), types: Object.fromEntries(parts.map((s) => [s.part, s.type])) }
-          : null;
-        const full = files && roomFor(who.id, files.bytes);
-        if (full) return full;
+        let link: FileLink | null = null;
+        if (sourceOf(source) === "file") {
+          const sent = (file && typeof file === "object" ? file : {}) as Record<string, unknown>;
+          const url = readClipLink(sent.url)?.url;
+          if (!url) return fail(BAD_LINK);
+          if (!isFingerprint(sent.hash) || typeof sent.bytes !== "number" || !Number.isSafeInteger(sent.bytes) || sent.bytes <= 0) return fail("That isn't a Clip file.");
+          if (sent.bytes > MAX_FILE_BYTES) return fail(`Clip files in the Workshop can be up to ${megabytes(MAX_FILE_BYTES)}.`, 413);
+          link = { url, bytes: sent.bytes, hash: sent.hash };
+        }
         const clip: Clip = {
           ...source,
           id: `workshop-${id}`,
           title: tidyName(source.title),
-          roles: source.roles.map(({ id, name, color, portrait }) => ({ id, name: tidyName(name), color, ...(files && portrait && { portrait }) })),
+          roles: source.roles.map(({ id, name, color }) => ({ id, name: tidyName(name), color })),
           lines: source.lines.map((l) => ({ ...l, text: tidyName(l.text) })),
         };
         if (!scriptOf(clip)) return fail("Give the Clip, its Roles and its lines some words first.");
         if (source.id.length > 100 || Buffer.byteLength(JSON.stringify(clip)) > MAX_LISTING_BYTES) return fail("This script is too long for the Workshop.");
-        const twin = all().find((l) => (l.owner === who.id && l.sourceId === source.id) || (files ? l.files?.hash === files.hash && (l.state === "removed" || sameScript(l.clip, clip)) : !l.files && sameScript(l.clip, clip)));
+        const twin = all().find((l) => (l.owner === who.id && l.sourceId === source.id) || (link && l.link?.hash === link.hash) || sameClip(l.clip, clip));
         if (twin) {
           if (twin.state === "removed") return fail("This Clip was taken down from the Workshop, so it can't be published again.", 403);
           return fail(twin.owner === who.id ? "You've already published this Clip." : "Someone has already published this same script.", 409);
@@ -289,16 +231,22 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
         const at = now();
         const hour = (recent.get(who.id) ?? []).filter((t) => at.getTime() - t < 3_600_000);
         if (hour.length >= MAX_PER_HOUR) return fail("You've published a lot this hour. Try again in a while.", 429);
-        const row: ListingRow = { id, owner: who.id, sourceId: source.id, clip, language, maker: who.persona, state: "live", cleared: false, publishedAt: at.toISOString(), files };
-        try {
-          for (const s of parts) await store.putFile(`${id}/${s.part}`, s.bytes, s.type);
-          await put(row);
-        } catch (err) {
-          await dropFiles(row).catch(() => {});
-          throw err;
-        }
-        staged.delete(who.id);
+        const row: ListingRow = { id, owner: who.id, sourceId: source.id, clip, language, maker: who.persona, state: "live", cleared: false, publishedAt: at.toISOString(), link, still: link && readStill(still) };
+        await put(row);
         recent.set(who.id, [...hour, at.getTime()]);
+        return { ok: true, listing: show(row, who.id) };
+      }),
+
+    /** The maker moved the file. It must still be the same one, which adding it checks. */
+    relink: (who: Visitor, id: string, raw: unknown): Promise<Done<{ listing: Listing }>> =>
+      change(async () => {
+        const l = listings.get(id);
+        if (!l || l.owner !== who.id || l.state !== "live" || !l.link) return fail(GONE, 404);
+        if (blocked.has(who.id)) return fail("This account can't publish to the Workshop.", 403);
+        const url = readClipLink(raw)?.url;
+        if (!url) return fail(BAD_LINK);
+        const row = { ...l, link: { ...l.link, url } };
+        await put(row);
         return { ok: true, listing: show(row, who.id) };
       }),
 
@@ -329,7 +277,7 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
         return { ok: true };
       }),
 
-    async review(who: Visitor): Promise<Review | null> {
+    async review(who: Visitor): Promise<Omit<Review, "messages"> | null> {
       if (!who.reviewer) return null;
       await ready();
       const reported = all()
@@ -392,7 +340,6 @@ export function createWorkshop(store: WorkshopStore, { trial = false, now = () =
           if (left.length) reports.set(id, left);
           else reports.delete(id);
         }
-        staged.delete(owner);
         if (blocked.delete(owner)) await store.unblock(owner);
       }),
   };
@@ -403,11 +350,7 @@ export function createMemoryWorkshopStore(): WorkshopStore {
   const listings = new Map<string, ListingRow>();
   let reports: ReportRow[] = [];
   const blocked = new Map<string, BlockRow>();
-  const files = new Map<string, Buffer>();
   return {
-    putFile: async (path, bytes) => void files.set(path, bytes),
-    file: async (path) => (files.has(path) ? { bytes: files.get(path)! } : null),
-    removeFiles: async (paths) => paths.forEach((path) => files.delete(path)),
     load: async () => ({ listings: [...listings.values()], reports: [...reports], blocked: [...blocked.values()] }),
     putListing: async (row) => void listings.set(row.id, row),
     removeListing: async (id) => {

@@ -1,9 +1,9 @@
 /** The Workshop kept in Supabase. Like accounts, this only ever runs on the server. */
 import { createClient } from "@supabase/supabase-js";
 import { personaOf } from "../lib/accountName";
+import type { Message } from "../lib/contact";
+import type { ContactStore } from "./contact";
 import type { BlockRow, ListingRow, ReportRow, Visitor, WorkshopStore } from "./workshop";
-
-const BUCKET = "workshop-files";
 
 type Row = Omit<ListingRow, "sourceId" | "publishedAt"> & { source_id: string; published_at: string };
 
@@ -50,7 +50,7 @@ export function createSupabaseWorkshopStore(url: string, secretKey: string): Wor
 
   return {
     async load() {
-      const [listings, reports, blocked] = await Promise.all([every<Row>("workshop_clips", "id"), every<ReportRow>("workshop_reports", "listing", "reporter"), every<BlockRow>("workshop_blocks", "owner")]);
+      const [listings, reports, blocked] = await Promise.all([every<Row>("workshop_clips", "id"), every<ReportRow>("workshop_clip_reports", "listing", "reporter"), every<BlockRow>("workshop_blocks", "owner")]);
       return { listings: listings.map(({ source_id, published_at, ...rest }) => ({ ...rest, sourceId: source_id, publishedAt: new Date(published_at).toISOString() })), reports, blocked };
     },
     async putListing({ sourceId, publishedAt, ...rest }) {
@@ -60,26 +60,30 @@ export function createSupabaseWorkshopStore(url: string, secretKey: string): Wor
       check(await db.from("workshop_clips").delete().eq("id", id).select("id"));
     },
     async putReport(row) {
-      check(await db.from("workshop_reports").upsert(row).select("listing"));
+      check(await db.from("workshop_clip_reports").upsert(row).select("listing"));
     },
     async clearReports(listing) {
-      check(await db.from("workshop_reports").delete().eq("listing", listing).select("listing"));
+      check(await db.from("workshop_clip_reports").delete().eq("listing", listing).select("listing"));
     },
     async block(row) {
       check(await db.from("workshop_blocks").upsert(row).select("owner"));
     },
-    async putFile(path, bytes, type) {
-      check(await db.storage.from(BUCKET).upload(path, bytes, { contentType: type, upsert: true }));
-    },
-    async file(path) {
-      const { data } = await db.storage.from(BUCKET).createSignedUrl(path, 60 * 60);
-      return data?.signedUrl ? { url: data.signedUrl } : null;
-    },
-    async removeFiles(paths) {
-      check(await db.storage.from(BUCKET).remove(paths));
-    },
     async unblock(owner) {
       check(await db.from("workshop_blocks").delete().eq("owner", owner).select("owner"));
+    },
+  };
+}
+
+export function createSupabaseContactStore(url: string, secretKey: string): ContactStore {
+  const db = client(url, secretKey);
+  return {
+    // The form stops at 500 waiting, so they always fit in one answer.
+    messages: async () => (check(await db.from("contact_messages").select("*").order("at")) as Message[]).map((m) => ({ ...m, at: new Date(m.at).toISOString() })),
+    async put(message) {
+      check(await db.from("contact_messages").insert(message).select("id"));
+    },
+    async remove(id) {
+      check(await db.from("contact_messages").delete().eq("id", id).select("id"));
     },
   };
 }

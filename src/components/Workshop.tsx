@@ -1,18 +1,22 @@
 "use client";
 
-import { ArrowTopRightOnSquareIcon, CheckIcon, FlagIcon, LinkIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ArrowTopRightOnSquareIcon, CheckIcon, FlagIcon, FolderOpenIcon, LinkIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Clip } from "@/game/types";
+import { downloadClip } from "@/lib/clipFile";
+import type { StoredClip } from "@/lib/clipLibrary";
+import { readClipLink } from "@/lib/clipLink";
 import { accountFetch, useAccount } from "@/lib/account";
 import type { Persona } from "@/lib/accountName";
 import { clockTime } from "@/lib/roomCode";
 import { useYoutubeProblem } from "@/lib/useClips";
-import { LANGUAGES, MAX_NOTE, publishProblem, REPORT_REASONS, type Listing, type ReportReason } from "@/lib/workshop";
+import { copyOf, LANGUAGES, MAX_NOTE, megabytes, REPORT_REASONS, type Listing, type ReportReason } from "@/lib/workshop";
+import { entryProblem, openPublished, publishClip } from "@/lib/workshopFiles";
 import { isYoutubeClipUrl, youtubeWatchUrl } from "@/lib/youtubeClip";
 import { Avatar } from "./Avatar";
-import { ClipArt } from "./Clips";
-import { Fold } from "./ui/bits";
+import { ClipArt, ClipSource } from "./Clips";
+import { Check, Fold } from "./ui/bits";
 import { ActionButton, Button, LinkButton } from "./ui/Button";
 import { spring } from "./ui/motionPresets";
 import { Sheet } from "./ui/Sheet";
@@ -38,6 +42,7 @@ function Facts({ listing }: { listing: Listing }) {
   return (
     <span className="clip-meta">
       {state !== "live" && <b className="age age-warn">{STATE_WORDS[state]}</b>}
+      <ClipSource clip={clip} />
       <span>{LANGUAGES[language]}</span>
       <span>{count(clip.roles.length, "Role")}</span>
     </span>
@@ -48,7 +53,7 @@ export function ListingCard({ listing, added, onOpen }: { listing: Listing; adde
   return (
     <button type="button" className="clip-card listing" onClick={onOpen}>
       <span className="clip-card-top">
-        <ClipArt clip={listing.clip} layoutId={`listing-${listing.id}`} />
+        <ClipArt clip={listing.clip} poster={listing.still} layoutId={`listing-${listing.id}`} />
         <span className="clip-time">{clockTime(listing.clip.durationMs)}</span>
         {added && (
           <span className="clip-votes">
@@ -83,7 +88,7 @@ export function Script({ clip }: { clip: Clip }) {
 }
 
 /** Pick one of several, with the same chips the Clip editor uses. */
-function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T | ""; options: [T, string][]; onChange: (id: T) => void }) {
+export function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T | ""; options: [T, string][]; onChange: (id: T) => void }) {
   const id = useId();
   return (
     <div className="chips" role="group" aria-label={label}>
@@ -126,6 +131,7 @@ export function ListingSheet({
   added,
   reviewer,
   onAdd,
+  onChanged,
   onRemove,
   onTakeDown,
   onBlocked,
@@ -134,7 +140,8 @@ export function ListingSheet({
   listing: Listing | null;
   added: boolean;
   reviewer: boolean;
-  onAdd: (l: Listing) => Promise<void>;
+  onAdd: (entry: StoredClip) => Promise<void>;
+  onChanged: (l: Listing) => void;
   onRemove: (l: Listing) => void;
   onTakeDown: (l: Listing) => void;
   onBlocked: (l: Listing) => void;
@@ -143,18 +150,16 @@ export function ListingSheet({
   const shown = useLast(listing);
   const account = useAccount();
   const { toast } = useToasts();
-  const [reporting, setReporting] = useState(false);
-  const [blocking, setBlocking] = useState(false);
+  const [mode, setMode] = useState<"look" | "report" | "block" | "link">("look");
+  const back = () => setMode("look");
   const problem = useYoutubeProblem(shown?.clip.videoUrl ?? "");
   useEffect(() => {
-    if (!listing) return;
-    setReporting(false);
-    setBlocking(false);
+    if (listing) setMode("look");
   }, [listing?.id]);
   if (!shown) return null;
   const { clip } = shown;
 
-  const footer = reporting || blocking ? undefined : shown.mine ? (
+  const footer = mode !== "look" ? undefined : shown.mine ? (
     shown.state === "live" ? (
       <Button icon={TrashIcon} block onClick={() => onRemove(shown)}>
         Remove from the Workshop
@@ -164,21 +169,25 @@ export function ListingSheet({
     <LinkButton href="/clips" icon={CheckIcon} block>
       Open in My Clips
     </LinkButton>
+  ) : shown.file ? (
+    shown.state === "live" ? <FileSteps key={shown.id} listing={shown} onAdd={onAdd} /> : undefined
   ) : (
-    <ActionButton block icon={PlusIcon} disabled={Boolean(problem) || shown.state !== "live"} busyLabel="Adding" onAction={() => onAdd(shown)}>
+    <ActionButton block icon={PlusIcon} disabled={Boolean(problem) || shown.state !== "live"} busyLabel="Adding" onAction={() => onAdd({ clip: copyOf(shown) })}>
       Add to My Clips
     </ActionButton>
   );
 
   return (
-    <Sheet open={Boolean(listing)} onClose={onClose} title={reporting ? "Report this Clip" : blocking ? `Block ${shown.maker.name}` : clip.title} shared footer={footer}>
-      {reporting ? (
-        <ReportForm listing={shown} onBack={() => setReporting(false)} onDone={onClose} />
-      ) : blocking ? (
-        <BlockForm listing={shown} onBack={() => setBlocking(false)} onBlocked={() => onBlocked(shown)} />
+    <Sheet open={Boolean(listing)} onClose={onClose} title={mode === "report" ? "Report this Clip" : mode === "block" ? `Block ${shown.maker.name}` : mode === "link" ? "Change the link" : clip.title} shared footer={footer}>
+      {mode === "report" ? (
+        <ReportForm listing={shown} onBack={back} onDone={onClose} />
+      ) : mode === "block" ? (
+        <BlockForm listing={shown} onBack={back} onBlocked={() => onBlocked(shown)} />
+      ) : mode === "link" ? (
+        <LinkForm listing={shown} onBack={back} onChanged={(l) => (onChanged(l), back())} />
       ) : (
         <>
-          <ClipArt clip={clip} layoutId={`listing-${shown.id}`} opening />
+          <ClipArt clip={clip} poster={shown.still} layoutId={`listing-${shown.id}`} opening />
           <div className="split">
             <Maker maker={shown.maker} />
             {shown.state === "live" && (
@@ -199,7 +208,7 @@ export function ListingSheet({
           {shown.state === "removed" && <p>A reviewer took this Clip down. It can't be published again.</p>}
           {problem && <p className="error">This video can't be played from YouTube any more, so the Clip won't work.</p>}
           <p className="muted">
-            {clockTime(clip.durationMs)} long, {count(clip.lines.length, "line")}. Plays in YouTube's player, so its Dub can't be saved as a video.
+            {clockTime(clip.durationMs)} long, {count(clip.lines.length, "line")}. {shown.file ? "Has the original sound's waveform, and its Dub can be saved as a video." : "Plays in YouTube's player, so its Dub can't be saved as a video."}
           </p>
           {!problem && isYoutubeClipUrl(clip.videoUrl) && (
             <div className="row">
@@ -218,10 +227,20 @@ export function ListingSheet({
             ))}
           </ul>
           <Script clip={clip} />
-          {!shown.mine && shown.state === "live" && (
+          {shown.mine && shown.file && shown.state === "live" && (
             <div className="row">
+              <LinkButton icon={ArrowTopRightOnSquareIcon} href={shown.file.url} target="_blank" rel="noopener noreferrer">
+                Check your link
+              </LinkButton>
+              <Button icon={LinkIcon} onClick={() => setMode("link")}>
+                Change link
+              </Button>
+            </div>
+          )}
+          {!shown.mine && shown.state === "live" && (
+            <div className="split">
               {account.state === "in" ? (
-                <Button look="plain" icon={FlagIcon} onClick={() => setReporting(true)}>
+                <Button look="plain" icon={FlagIcon} onClick={() => setMode("report")}>
                   Report
                 </Button>
               ) : (
@@ -229,17 +248,122 @@ export function ListingSheet({
                   Sign in to report
                 </LinkButton>
               )}
+              <a className="small muted text-link" href={`/contact?clip=${shown.id}`}>
+                Is this yours? Ask us to take it down
+              </a>
             </div>
           )}
           {reviewer && !shown.mine && shown.state !== "removed" && (
             <div className="row">
               <Button onClick={() => onTakeDown(shown)}>Take down</Button>
-              <Button onClick={() => setBlocking(true)}>Block {shown.maker.name}</Button>
+              <Button onClick={() => setMode("block")}>Block {shown.maker.name}</Button>
             </div>
           )}
         </>
       )}
     </Sheet>
+  );
+}
+
+/** The file is with its maker, so it takes two presses: download it there, then open it here. */
+function FileSteps({ listing, onAdd }: { listing: Listing; onAdd: (entry: StoredClip) => Promise<void> }) {
+  const [fetched, setFetched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const link = readClipLink(listing.file?.url);
+  if (!link || !listing.file) return <p className="error">This Clip's link doesn't work any more.</p>;
+
+  async function open(file: File) {
+    setWrong(null);
+    setBusy(true);
+    try {
+      await onAdd(await openPublished(listing, file));
+    } catch (err) {
+      setWrong(said(err, "Couldn't open that file. Try again."));
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="file-steps">
+      {/* First, so the last thing Tab reaches is something people can see. */}
+      <input
+        ref={input}
+        hidden
+        type="file"
+        accept="video/*"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          // So picking the same file again still counts.
+          e.target.value = "";
+          if (file) void open(file);
+        }}
+      />
+      <p className="small muted">{fetched ? `When ${link.site} has finished, open the file here. It's called something like “${listing.clip.title} - Mouthful Clip”.` : `${listing.maker.name} keeps this Clip on ${link.site}. Download it there, then open it here.`}</p>
+      {wrong && (
+        <p className="error" role="alert">
+          {wrong}
+        </p>
+      )}
+      <LinkButton block look={fetched ? "soft" : "main"} icon={ArrowDownTrayIcon} href={link.download} target="_blank" rel="noopener noreferrer" onClick={() => setFetched(true)}>
+        Download from {link.site} ({megabytes(listing.file.bytes)})
+      </LinkButton>
+      <Button block look={fetched ? "main" : "soft"} icon={FolderOpenIcon} disabled={busy} aria-busy={busy} onClick={() => input.current?.click()}>
+        {busy ? "Checking the file" : "Open the downloaded file"}
+      </Button>
+    </div>
+  );
+}
+
+/** Ticks as soon as it's a link we can use, and only complains once somebody has left the field. */
+function LinkField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [left, setLeft] = useState(false);
+  const note = useId();
+  const link = readClipLink(value);
+  const wrong = left && Boolean(value.trim()) && !link;
+  return (
+    <div className="field">
+      <label>
+        Link to the file
+        <input type="url" inputMode="url" value={value} placeholder="https://drive.google.com/file/…" autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={note} onChange={(e) => onChange(e.target.value)} onBlur={() => setLeft(true)} />
+      </label>
+      <div id={note} className="field-note">
+        {wrong ? <p className="error">That isn't a link to one file on Google Drive or Dropbox.</p> : <Check ok={Boolean(link)}>{link ? `${link.site} link` : "A Google Drive or Dropbox link"}</Check>}
+      </div>
+    </div>
+  );
+}
+
+function LinkForm({ listing, onBack, onChanged }: { listing: Listing; onBack: () => void; onChanged: (l: Listing) => void }) {
+  const { toast } = useToasts();
+  const [url, setUrl] = useState("");
+  return (
+    <div className="stack">
+      <p>Moved the file? Paste its new link. It has to be the same file, because Mouthful checks it when somebody adds it.</p>
+      <LinkField value={url} onChange={setUrl} />
+      <ActionButton
+        block
+        disabled={!readClipLink(url)}
+        busyLabel="Saving"
+        onAction={async () => {
+          try {
+            const { listing: next } = await accountFetch<{ listing: Listing }>(`/api/workshop/${listing.id}/link`, { method: "POST", body: { url } });
+            window.setTimeout(() => {
+              onChanged(next);
+              toast({ text: "Link changed", tone: "good" });
+            }, 420);
+          } catch (err) {
+            toast({ text: said(err, "Couldn't change the link. Try again."), tone: "bad" });
+            return false;
+          }
+        }}
+      >
+        Save link
+      </ActionButton>
+      <Button look="plain" block onClick={onBack}>
+        Back to the Clip
+      </Button>
+    </div>
   );
 }
 
@@ -339,7 +463,7 @@ export function PublishSheet({
 }: {
   open: boolean;
   /** One Clip publishes that one. Several let the person choose. */
-  choices: Clip[];
+  choices: StoredClip[];
   onClose: () => void;
   onPublished: (l: Listing) => void;
 }) {
@@ -348,18 +472,22 @@ export function PublishSheet({
   const [chosen, setChosen] = useState("");
   const [language, setLanguage] = useState("");
   const [agreed, setAgreed] = useState(false);
+  const [url, setUrl] = useState("");
   useEffect(() => {
     if (!open) return;
     const guess = localStorage.getItem(LAST_LANGUAGE) ?? navigator.language.slice(0, 2);
     setLanguage(Object.hasOwn(LANGUAGES, guess) ? guess : "");
     setAgreed(false);
     setChosen("");
+    setUrl("");
     // Only when it opens. The list behind it may change while it's open.
   }, [open]);
   // The account's Clips can arrive after this opens, so the first one is chosen until another is.
-  const clip = useLast(open ? (choices.find((c) => c.id === chosen) ?? choices[0] ?? null) : null);
+  const entry = useLast(open ? (choices.find((c) => c.clip.id === chosen) ?? choices[0] ?? null) : null);
+  const clip = entry?.clip ?? null;
+  const isFile = Boolean(entry?.video);
   const gone = useYoutubeProblem(open && clip ? clip.videoUrl : "");
-  const problem = clip ? (publishProblem(clip) ?? (gone ? "This video can't be played from YouTube, so it can't be published." : null)) : null;
+  const problem = entry ? (entryProblem(entry) ?? (gone ? "This video can't be played from YouTube, so it can't be published." : null)) : null;
   const name = account.state === "in" ? account.name : "";
 
   const empty = useRef(false);
@@ -393,8 +521,8 @@ export function PublishSheet({
           </LinkButton>
         }
       >
-        <p>You have no YouTube Clips left to publish. Make one from a YouTube link, and it shows up here.</p>
-        <p className="muted">The Workshop doesn't take Video file Clips yet. Clips you added from the Workshop can't be published again.</p>
+        <p>You have no Clips left to publish. Make one, and it shows up here.</p>
+        <p className="muted">Clips you added from the Workshop can't be published again, and a Video file Clip has to be published from the device that has its video.</p>
       </Sheet>
     );
   }
@@ -407,11 +535,12 @@ export function PublishSheet({
       footer={
         <ActionButton
           block
-          disabled={!clip || Boolean(problem) || !language || !agreed}
+          disabled={!entry || Boolean(problem) || !language || !agreed || (isFile && !readClipLink(url))}
           busyLabel="Publishing"
           onAction={async () => {
             try {
-              const { listing } = await accountFetch<{ listing: Listing }>("/api/workshop", { method: "POST", body: { clip, language } });
+              if (!entry) return false;
+              const listing = await publishClip(entry, language, url);
               localStorage.setItem(LAST_LANGUAGE, language);
               window.setTimeout(() => onPublished(listing), 420);
             } catch (err) {
@@ -427,10 +556,10 @@ export function PublishSheet({
       {choices.length > 1 ? (
         <label>
           Clip
-          <select value={clip?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
+          <select value={clip?.id ?? ""} onChange={(e) => (setChosen(e.target.value), setUrl(""))}>
             {choices.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.title}
+              <option key={c.clip.id} value={c.clip.id}>
+                {c.clip.title} ({c.video ? "Video file" : "YouTube"})
               </option>
             ))}
           </select>
@@ -442,6 +571,25 @@ export function PublishSheet({
         <p className="error" role="alert">
           {problem}
         </p>
+      )}
+      {isFile && !problem && entry && (
+        <ol className="steps">
+          <li>
+            <b>Download the Clip file</b>
+            <p className="small muted">It's your video with the script inside. If you've edited the Clip since you last downloaded it, download it again.</p>
+            <Button icon={ArrowDownTrayIcon} onClick={() => void downloadClip(entry)}>
+              Download file
+            </Button>
+          </li>
+          <li>
+            <b>Put it on Google Drive or Dropbox</b>
+            <p className="small muted">Let anyone with the link open it. Mouthful doesn't store videos, so the Clip works for as long as you keep it there.</p>
+          </li>
+          <li>
+            <b>Paste its link</b>
+            <LinkField key={entry.clip.id} value={url} onChange={setUrl} />
+          </li>
+        </ol>
       )}
       <label>
         Language spoken
@@ -457,7 +605,7 @@ export function PublishSheet({
           .
         </span>
       </label>
-      <p className="muted small">Anyone can see this script and add a copy. It's shown with your name, {name}, and your avatar. You can remove it later, but people keep the copies they added.</p>
+      <p className="muted small">Anyone can see this script{isFile ? ", a picture from the video" : ""} and add a copy. It's shown with your name, {name}, and your avatar. You can remove it later, but people keep the copies they added.</p>
     </Sheet>
   );
 }

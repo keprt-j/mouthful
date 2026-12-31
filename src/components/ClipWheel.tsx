@@ -98,7 +98,7 @@ export function ClipPicker({
             <span className="clip-meta">
               <ClipSource clip={selected.clip} />
               {selected.clip.roles.length} {selected.clip.roles.length === 1 ? "Role" : "Roles"}
-              {selected.clip.ageRating === "16+" && <b className="age">16+</b>}
+              {(selected.clip.ageRating === "16+" || selected.clip.ageRating === "18+") && <b className="age">{selected.clip.ageRating}</b>}
               {selected.note && <span>{selected.note}</span>}
             </span>
           </button>
@@ -151,7 +151,7 @@ export function ClipSkeleton({ label }: { label: string }) {
   );
 }
 
-/** My Clips uses the same wheel, and keeps the chosen Clip on the page afterwards. */
+/** A single shelf of Clips, opened as a wheel. */
 export function ClipWheel({
   id,
   items,

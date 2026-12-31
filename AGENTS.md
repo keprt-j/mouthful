@@ -9,8 +9,9 @@ A free browser party game: friends dub a muted scene with their own voices, then
 - **Rooms, hosting or real-time**: ADR 0007.
 - **Clips, video files or YouTube**: ADRs 0004, 0005 and 0006.
 - **Accounts, Kept Dubs or stored data**: ADR 0008.
-- **Workshop**: ADR 0009.
+- **Workshop**: ADR 0010.
 - **A feature with a folder in `.scratch/`**: its `spec.md` and open issues. They hold the owner's latest decisions, and an issue can be ahead of the ADRs.
+- **Anything that could cost money**: ADR 0009.
 - **Running, deploying or environment settings**: `README.md`.
 
 ADRs live in `docs/adr/`. Where two disagree, the later one wins: 0007 replaces the Vercel and Supabase hosting in 0001 and 0003.
@@ -26,6 +27,10 @@ ADRs live in `docs/adr/`. Where two disagree, the later one wins: 0007 replaces 
 ## Check your work
 
 Run `npm run typecheck` and `npm test`. There is no CI or commit hook, so nothing else will catch a break. For Room or server changes, also run `node scripts/smoke.mjs` against a running dev server.
+
+## Free always
+
+Hosting, accounts, and the Workshop stay on plans that cost $0. Do not add a paid plan, a custom domain that needs a paid host, or a service that bills when a free quota runs out. See `docs/adr/0009-free-always.md`.
 
 ## Agent skills
 
