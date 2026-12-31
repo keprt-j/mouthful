@@ -78,7 +78,7 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 
 1. Public Rooms: a Room list, quick play, and moderation (kick, ban, mute, report).
 2. Accounts: Scripts on every device and Kept Dubs (ADR 0008).
-3. Workshop: YouTube Clips with search, a language filter, a required language, and reports (ADR 0009). Later: Packs, upvotes, versions, and Video file Clips that show their size and download from wherever their maker keeps them.
+3. Workshop: YouTube Clips, and Video file Clips that download from wherever their maker keeps them, with search, filters, a required language, and reports (ADR 0010). Later: Packs, upvotes and versions.
 3. Streamer features: Twitch voting and viewer participation.
 4. Interface translations.
 

@@ -8,6 +8,7 @@ import { ActionButton, LinkButton } from "@/components/ui/Button";
 import { spring } from "@/components/ui/motionPresets";
 import { openFetch } from "@/lib/account";
 import { looksLikeEmail, MAX_EMAIL, MAX_MESSAGE, MIN_MESSAGE, TOPICS, type Topic } from "@/lib/contact";
+import { useWorkshopState } from "@/lib/useWorkshop";
 import { isListingId, type Listing } from "@/lib/workshop";
 
 /** A private way to reach whoever runs Mouthful. Messages wait on the review page. */
@@ -21,6 +22,7 @@ export default function ContactPage() {
   const [left, setLeft] = useState({ message: false, email: false });
   const [failed, setFailed] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const works = useWorkshopState();
   const thanks = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -59,6 +61,17 @@ export default function ContactPage() {
           <p className="muted">{email.trim() ? `If it needs an answer, we'll write to ${email.trim()}.` : "You didn't leave an email address, so we can't write back."}</p>
           <div className="row">
             <LinkButton href="/">Back to start</LinkButton>
+          </div>
+        </section>
+      ) : works === false ? (
+        // Said before anybody writes a message that can't be sent.
+        <section className="panel empty">
+          <h2>Messages can't be sent yet</h2>
+          <p className="muted">Until they can, open an issue on GitHub. Anyone can read those, so leave out private details.</p>
+          <div className="row">
+            <LinkButton look="main" href="https://github.com/keprt-j/mouthful/issues" target="_blank" rel="noopener noreferrer">
+              Open GitHub
+            </LinkButton>
           </div>
         </section>
       ) : (

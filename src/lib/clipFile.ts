@@ -112,5 +112,7 @@ export async function downloadClip(entry: StoredClip): Promise<void> {
 }
 
 export function fileSize(size: number): string {
-  return size < 1_000_000 ? `${Math.max(1, Math.round(size / 1000))} KB` : `${Math.round(size / 1_000_000)} MB`;
+  // Counted the way Rooms count their limits, so one file never shows two sizes.
+  const MB = 1024 * 1024;
+  return size < MB ? `${Math.max(1, Math.round(size / 1024))} KB` : `${Math.round(size / MB)} MB`;
 }

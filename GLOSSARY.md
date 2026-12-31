@@ -109,5 +109,5 @@ Later: several Clips shared together in the Workshop.
 _Avoid_: Catalog, library, Clip file
 
 **Workshop**:
-Where Players find Clips other Players published, and add a copy to My Clips. Anyone can browse and add; publishing and reporting need an Account. For now it holds YouTube Clips, listed as Scripts. Later, Video file Clips will be downloaded from wherever their maker keeps them, because Mouthful does not host the video.
+Where Players find Clips other Players published, and add a copy to My Clips. Anyone can browse and add; publishing and reporting need an Account. A YouTube Clip is listed as its Script. A Video file Clip is also a link to the Clip file its maker keeps on Google Drive or Dropbox, because Mouthful does not host the video.
 _Avoid_: Library, marketplace, hub

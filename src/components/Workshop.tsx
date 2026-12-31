@@ -316,7 +316,7 @@ function FileSteps({ listing, onAdd }: { listing: Listing; onAdd: (entry: Stored
 }
 
 /** Ticks as soon as it's a link we can use, and only complains once somebody has left the field. */
-function LinkField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function LinkField({ value, onChange, titled }: { value: string; onChange: (v: string) => void; titled?: boolean }) {
   const [left, setLeft] = useState(false);
   const note = useId();
   const link = readClipLink(value);
@@ -324,8 +324,8 @@ function LinkField({ value, onChange }: { value: string; onChange: (v: string) =
   return (
     <div className="field">
       <label>
-        Link to the file
-        <input type="url" inputMode="url" value={value} placeholder="https://drive.google.com/file/…" autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={note} onChange={(e) => onChange(e.target.value)} onBlur={() => setLeft(true)} />
+        {!titled && "Link to the file"}
+        <input type="url" aria-label={titled ? "Link to the file" : undefined} inputMode="url" value={value} placeholder="https://drive.google.com/file/…" autoComplete="off" spellCheck={false} aria-invalid={wrong} aria-describedby={note} onChange={(e) => onChange(e.target.value)} onBlur={() => setLeft(true)} />
       </label>
       <div id={note} className="field-note">
         {wrong ? <p className="error">That isn't a link to one file on Google Drive or Dropbox.</p> : <Check ok={Boolean(link)}>{link ? `${link.site} link` : "A Google Drive or Dropbox link"}</Check>}
@@ -587,7 +587,7 @@ export function PublishSheet({
           </li>
           <li>
             <b>Paste its link</b>
-            <LinkField key={entry.clip.id} value={url} onChange={setUrl} />
+            <LinkField key={entry.clip.id} titled value={url} onChange={setUrl} />
           </li>
         </ol>
       )}
@@ -605,7 +605,7 @@ export function PublishSheet({
           .
         </span>
       </label>
-      <p className="muted small">Anyone can see this script{isFile ? ", a picture from the video" : ""} and add a copy. It's shown with your name, {name}, and your avatar. You can remove it later, but people keep the copies they added.</p>
+      <p className="muted small">Anyone can see this script{isFile ? " and a picture from the video," : ""} and add a copy. It's shown with your name, {name}, and your avatar. You can remove it later, but people keep the copies they added.</p>
     </Sheet>
   );
 }

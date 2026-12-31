@@ -29,9 +29,9 @@ export function useMyWorkshop() {
 }
 
 let asked: Promise<boolean> | null = null;
-/** False until the server says the Workshop is open. */
-export function useWorkshopOpen(): boolean {
-  const [open, setOpen] = useState(false);
+/** Whether the Workshop and the contact form work on this server. Null until it answers. */
+export function useWorkshopState(): boolean | null {
+  const [open, setOpen] = useState<boolean | null>(null);
   useEffect(() => {
     let gone = false;
     asked ??= fetch("/api/workshop/open").then(async (res) => {
@@ -48,3 +48,6 @@ export function useWorkshopOpen(): boolean {
   }, []);
   return open;
 }
+
+/** False until the server says the Workshop is open. */
+export const useWorkshopOpen = () => useWorkshopState() === true;

@@ -104,6 +104,10 @@ export default function Home() {
         <a className="quiet-link" href="/privacy">
           Privacy
         </a>
+        {" · "}
+        <a className="quiet-link" href="/contact">
+          Contact
+        </a>
       </p>
     </main>
   );

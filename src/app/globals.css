@@ -714,7 +714,7 @@ select:focus, textarea:focus { border-color: var(--bone); }
 .message { white-space: pre-line; overflow-wrap: anywhere; }
 .text-link { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 0.2em; }
 .file-steps { display: grid; gap: 10px; }
-.steps { display: grid; gap: 24px; counter-reset: step; }
+.steps { display: grid; gap: 24px; margin-top: 12px; counter-reset: step; }
 .steps > li { position: relative; display: grid; justify-items: start; gap: 6px; padding-left: 36px; counter-increment: step; }
 .steps > li::before { position: absolute; left: 0; content: counter(step); color: var(--lamp); font-family: var(--font-display), "Times New Roman", serif; font-size: 1.6rem; line-height: 1; }
 .steps .field { width: 100%; }
@@ -869,7 +869,8 @@ kbd { padding: 1px 8px; background: color-mix(in srgb, currentColor 14%, transpa
 .tick input { width: 20px; min-height: 0; height: 20px; padding: 0; accent-color: var(--bone); }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--fog); font-size: 0.95rem; font-weight: 600; }
-.check > span { display: inline-flex; }
+/* The ring and the tick take the same room, so the words don't move when it ticks. */
+.check > span { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; }
 .check.is-ok { color: var(--bone); }
 .check.is-ok svg { color: var(--bone); }
 .check-ring { width: 20px; height: 20px; border: 1px solid var(--dust); border-radius: 50%; }
