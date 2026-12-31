@@ -13,7 +13,7 @@ export default function RulesPage() {
       <p className="muted">A short note on what stays, what goes, and where to report a problem.</p>
       <section className="stack">
         <h2>What you bring</h2>
-        <p>Only use a video you have the right to use. A YouTube Clip plays from YouTube. A video file is uploaded to the Room for that game.</p>
+        <p>Only use a video you have the right to use. A YouTube Clip plays from YouTube. A video file is uploaded to the Room for that game. If you publish a Clip to the Workshop, you are offering that Script, or a link to a Clip file you keep, for other people to add to My Clips.</p>
         <h2>When a Room closes</h2>
         <p>The Room's copy of a video, and everyone's Takes, are deleted when the Room closes. The one exception is a Dub that someone in the Room keeps in their account, which saves the Takes but not the video file.</p>
         <h2>Keeping a Dub</h2>

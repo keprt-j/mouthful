@@ -89,10 +89,11 @@ main.notice { max-width: 34rem; padding-top: 32px; gap: 18px; }
 
 /* Fields */
 label { display: flex; flex-direction: column; gap: 6px; color: var(--fog); font-size: 0.85rem; letter-spacing: 0.12em; text-transform: uppercase; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-input:not([type="range"], [type="file"]) { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--rule); border-bottom-color: var(--bone); border-radius: 0; background: transparent; color: var(--bone); font-size: 1.125rem; letter-spacing: 0.02em; text-transform: none; }
-input:not([type="range"], [type="file"]):focus { border-color: var(--bone); }
+input:not([type="range"], [type="file"]), select { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--rule); border-bottom-color: var(--bone); border-radius: 0; background: transparent; color: var(--bone); font-size: 1.125rem; letter-spacing: 0.02em; text-transform: none; }
+input:not([type="range"], [type="file"]):focus, select:focus { border-color: var(--bone); }
+select { appearance: none; padding-right: 32px; }
 input::placeholder { color: var(--fog); opacity: 0.55; }
 input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--lamp); }
 input[type="file"] { max-width: 100%; color: var(--fog); font-size: 0.9rem; }
@@ -675,11 +676,24 @@ input.big-name:not([type="range"], [type="file"]):focus { box-shadow: 0 1px 0 va
 .row-link:hover { background: var(--rule-soft); }
 .row-link:hover .row-link-go { translate: 4px 0; }
 
+.workshop-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 12px 14px; align-items: end; }
+.workshop-filters label:first-child { grid-column: 1 / -1; }
+@media (max-width: 720px) {
+  .workshop-filters { grid-template-columns: 1fr 1fr; }
+}
+.workshop-mature { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; text-transform: none; letter-spacing: 0.02em; color: var(--bone); font-size: 1rem; }
+.workshop-mature input { width: 20px; min-height: 0; height: 20px; padding: 0; accent-color: var(--bone); }
+.workshop-packs { display: grid; gap: 4px; }
+.workshop-packs .row-link { width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
+
 .dub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 28px 20px; }
-.dub-grid .clip-card { min-width: 0; }
+.dub-grid .clip-card { min-width: 0; width: 100%; flex: none; }
+.clip-grid .clip-tools { margin-top: 2px; }
 .dub-card { position: relative; min-width: 0; }
 .dub-card > a { display: grid; gap: 8px; color: inherit; text-decoration: none; }
-.dub-card b { font-family: var(--font-display), "Times New Roman", serif; font-size: 1.4rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; }
+.dub-card > a b, .workshop-card .clip-name { font-family: var(--font-display), "Times New Roman", serif; font-size: 1.4rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; }
+.workshop-card { position: relative; min-width: 0; }
+.workshop-card .clip-card { width: 100%; }
 .dub-card > a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 .dub-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .voice-list { display: grid; }

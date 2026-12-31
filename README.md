@@ -18,6 +18,8 @@ The Starter Set ships with the game so a Room can play immediately. After you jo
 
 My Clips live in the browser. Clearing its data deletes them, so download the ones you want to keep.
 
+The **Workshop** is where people find Clips and Packs others published, and add them to My Clips. Anyone can browse. Publishing needs an Account. YouTube Clips are listed as Scripts. A Video file Clip is listed with its size and a link to wherever its maker keeps the file, because Mouthful does not host the video.
+
 Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LAN-IP>:3000`. Microphone access on phones needs HTTPS, so for real phone testing put the server behind an HTTPS tunnel.
 
 ## Scripts
@@ -42,7 +44,7 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 
 - `src/game/` holds the Room rules as a pure reducer, plus Clip types and the subtitle parser.
 - `server/index.ts` is the Next.js server plus the WebSocket Room service.
-- `src/app/screen/[code]` is the Host Screen; `src/app/play/[code]` is the Player view. `src/app/clips` is the Clip editor and My Clips.
+- `src/app/screen/[code]` is the Host Screen; `src/app/play/[code]` is the Player view. `src/app/clips` is the Clip editor and My Clips. `src/app/workshop` is the Workshop.
 - `docs/` holds the research, design plan, and decision records. `GLOSSARY.md` defines the game's terms.
 
 ## Prototype limits

@@ -105,9 +105,9 @@ The Clips that ship with the game.
 _Avoid_: Default pack, built-in clips
 
 **Pack**:
-Later: several Clips shared together, arriving with the Workshop.
+Several Clips published together in the Workshop.
 _Avoid_: Catalog, library, Clip file
 
 **Workshop**:
-Later: where Players find Clips and Packs other Players made, and add them to My Clips. YouTube Clips are listed as Scripts and ready to play. Video file Clips are downloaded from wherever their maker keeps them, because Mouthful does not host the video.
+Where Players find Clips and Packs other Players made, and add them to My Clips. Anyone can browse. Publishing needs an Account. YouTube Clips are listed as Scripts and ready to play. Video file Clips are downloaded from wherever their maker keeps them, because Mouthful does not host the video.
 _Avoid_: Library, marketplace, hub

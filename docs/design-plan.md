@@ -62,7 +62,7 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 - **Pasting a link again:** if My Clips already has a Clip from that video, offer Use it (in a Room), Edit it, or Start fresh.
 - **In this Room:** Clips submitted to the Room. Several can wait; the Host begins one. The Room's copy is deleted when the Room ends.
 - **When a YouTube video is gone:** say so on the Clip and refuse to submit it. The Script stays saved.
-- **Shelf names:** Starter Set, My Clips, In this Room, and later Workshop. The same names on every screen.
+- **Shelf names:** Starter Set, My Clips, In this Room, and Workshop. The same names on every screen.
 - **Clip editor (in the browser):**
   - Load a video file, a downloaded Clip or a YouTube link.
   - Cut and trim the video on a timeline with a picture track, a sound track, and one lane of lines per Role. Cuts close the gap. Footage can be brought back by dragging an edge out.

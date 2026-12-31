@@ -229,9 +229,11 @@ export function ClipEditor({
     return aim.current ?? (videoRef.current?.currentTime ?? 0) * 1000;
   }
 
+  const playingRef = useRef(false);
+  playingRef.current = playing;
   const [clock] = useState<EditClock>(() => ({
     now: () => frozen.current ?? toSequence(live.current.pieces, sourceNow()),
-    playing: () => Boolean(videoRef.current && !videoRef.current.paused),
+    playing: () => playingRef.current,
   }));
 
   function showSource(ms: number) {
@@ -1069,10 +1071,13 @@ function ClockText({ clock, totalMs }: { clock: EditClock; totalMs: number }) {
     let id = 0;
     const tick = () => {
       if (out.current) out.current.textContent = tenths(clock.now());
-      id = requestAnimationFrame(tick);
+      id = clock.playing() ? requestAnimationFrame(tick) : (window.setTimeout(tick, 120) as unknown as number);
     };
     id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
+    return () => {
+      cancelAnimationFrame(id);
+      window.clearTimeout(id);
+    };
   }, [clock]);
   return (
     <span className="clock">
