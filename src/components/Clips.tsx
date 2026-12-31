@@ -21,7 +21,7 @@ export interface ShelfItem {
 }
 
 /** A still from the Clip. Holds its 16:9 space before anything loads. */
-export function ClipArt({ clip, video, layoutId, opening }: { clip: Clip; video?: Blob; layoutId?: string; opening?: boolean }) {
+export function ClipArt({ clip, video, poster, layoutId, opening }: { clip: Clip; video?: Blob; poster?: string; layoutId?: string; opening?: boolean }) {
   const [broken, setBroken] = useState(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -32,7 +32,9 @@ export function ClipArt({ clip, video, layoutId, opening }: { clip: Clip; video?
   }, [video]);
 
   const yt = youtubeVideoId(clip.videoUrl);
-  const still = yt
+  const still = poster
+    ? poster
+    : yt
     ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`
     : clip.videoUrl.startsWith("/clips/")
       ? clip.videoUrl.replace(/video\.mp4$/, "poster.jpg")
@@ -42,7 +44,7 @@ export function ClipArt({ clip, video, layoutId, opening }: { clip: Clip; video?
   return (
     <motion.span className="clip-art" layoutId={layoutId} transition={opening ? spring : leaveFast}>
       {still && !broken ? (
-        <img src={still} alt="" draggable={false} onError={() => setBroken(true)} />
+        <img src={still} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />
       ) : movie && !broken ? (
         <video src={`${movie}#t=${at}`} muted playsInline preload="metadata" onError={() => setBroken(true)} />
       ) : (
@@ -60,7 +62,7 @@ export function ClipSource({ clip }: { clip: Clip }) {
   return (
     <b
       className="age clip-source"
-      title={link ? "The video stays on YouTube. If that video is taken down, this Clip stops working." : "The video is saved in this browser."}
+      title={link ? "The video stays on YouTube. If that video is taken down, this Clip stops working." : "Made from a video file."}
     >
       <Icon className="icon-xs" aria-hidden="true" />
       {link ? "YouTube" : "Video file"}

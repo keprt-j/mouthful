@@ -17,6 +17,9 @@ export function isYoutubeClipUrl(url: string): boolean {
   return youtubeVideoId(url) !== null;
 }
 
+/** The Clip's video on YouTube, from where the Clip starts. */
+export const youtubeWatchUrl = (videoUrl: string, sourceStartMs = 0) => `https://www.youtube.com/watch?v=${youtubeVideoId(videoUrl)}&t=${Math.floor(sourceStartMs / 1000)}s`;
+
 /** Clip-local ms from YouTube's getCurrentTime (seconds) and the Clip's sourceStartMs. */
 export function youtubeClipMs(playerSeconds: number, sourceStartMs = 0): number {
   return Math.max(0, Math.round(playerSeconds * 1000 - sourceStartMs));

@@ -204,5 +204,10 @@ export function shuffleShape(random = Math.random): Pick<CustomAvatar, "points" 
 export function shuffleColors(random = Math.random): CustomAvatar["colors"] {
   const h = random() * 360;
   const gap = (random() < 0.7 ? 30 + random() * 40 : 140 + random() * 60) * (random() < 0.5 ? 1 : -1);
-  return [toHex({ h, s: 0.65 + random() * 0.25, v: 0.82 + random() * 0.15 }), toHex({ h: (h + gap + 360) % 360, s: 0.5 + random() * 0.3, v: 0.9 + random() * 0.1 })];
+  // Deep blues can come out too dark to see, so lighten those until they show.
+  const seen = (c: Hsv): string => {
+    const hex = toHex(c);
+    return tooDark(hex) && c.s > 0.1 ? seen({ ...c, s: c.s - 0.08, v: 1 }) : hex;
+  };
+  return [seen({ h, s: 0.65 + random() * 0.25, v: 0.82 + random() * 0.15 }), seen({ h: (h + gap + 360) % 360, s: 0.5 + random() * 0.3, v: 0.9 + random() * 0.1 })];
 }

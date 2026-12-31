@@ -28,6 +28,12 @@ test("points can't leave the plane, and every shuffled shape is valid", () => {
   }
 });
 
+test("shuffled colors are never too dark, even deep blue", () => {
+  const rolls = [240 / 360, 0.5, 0.5, 0, 1, 0, 1, 0];
+  let i = 0;
+  expect(shuffleColors(() => rolls[i++]).some(tooDark)).toBe(false);
+});
+
 test("moving a point moves the shape, and fullness thickens it", () => {
   const moved = { ...made, points: [{ x: 20, y: 50, tone: 1 as const }, made.points[1], made.points[2]] as typeof made.points };
   expect(customDrops(moved)).toContainEqual(expect.objectContaining({ x: 20, y: 50, tone: 1 }));

@@ -1,23 +1,19 @@
-# Workshop (draft)
+# Workshop
 
-Status: needs-info
-
-Starts once Accounts work on the live site. From the design plan and ADR 0004.
+Decided with the owner on 30 Dec 2026. See ADR 0009.
 
 ## First version
 
 - Browse and search Clips other people published. Anyone can browse and add to My Clips. Publishing needs an Account.
-- Publish a YouTube Clip from My Clips: its Script, a language and an age rating.
+- Publish a YouTube Clip from My Clips: its Script and a language. No age ratings.
 - Report a Clip. Remove your own.
 - A Clip whose YouTube video is gone says so.
+- Three reports from signed-in players hide a Clip. The owner reviews reports.
+- Listings show the chosen name and avatar. Names stay shared.
+- Added Clips are independent copies and can't be republished.
 
 ## After that
 
 - Packs: several Clips published together.
-- Video file Clips, listed with their size and a link to wherever their maker keeps the Clip file.
+- Video file Clips, listed with their size and a link to wherever their maker keeps the Clip file. Mouthful doesn't store the video (confirmed 31 Dec 2026).
 - Upvotes and versions.
-
-## Open questions
-
-- Who reviews reports, and does a reported Clip hide by itself after enough of them?
-- What name is shown on a published Clip? Google gives a real name, which people may not want public.

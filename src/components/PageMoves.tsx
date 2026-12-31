@@ -4,7 +4,7 @@
  * A Dub's picture grows into its page, and shrinks back into its card when that card is still there.
  */
 const script = `(() => {
-  const depth = (path) => path === "/" ? 0 : path.startsWith("/dubs/") ? 2 : 1;
+  const depth = (path) => path === "/" ? 0 : path.startsWith("/dubs/") || path.startsWith("/workshop/") ? 2 : 1;
   const pathOf = (url) => { try { return new URL(url).pathname; } catch { return ""; } };
   const name = (here, there, moving) => {
     const picture = here.startsWith("/dubs/") ? ".stage-bone .clip-art, .dub-frame" : there.startsWith("/dubs/") ? 'a[href="' + there + '"] .clip-art' : "";

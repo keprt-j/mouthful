@@ -159,6 +159,16 @@ if (typeof window !== "undefined") {
   window.addEventListener("pageshow", () => (closing = false));
 }
 
+/** The server answered, and said no. Without one of these, it couldn't be reached at all. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /** Call our server as the signed-in person. */
 export async function accountFetch<T>(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   // A closing page has no time to look the session up again.
@@ -172,8 +182,24 @@ export async function accountFetch<T>(path: string, init: { method?: string; bod
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || "Your account can't be reached right now. Try again in a moment.");
+  if (!res.ok) throw new Refused(body.error || "Your account can't be reached right now. Try again in a moment.", res.status);
   return body as T;
+}
+
+/** Call a part of our server that's open to everyone, as the signed-in person when there is one. */
+export async function openFetch<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  if ((await accountReady()).state === "in") return accountFetch<T>(path, init);
+  const res = await fetch(path, { method: init.method ?? "GET" });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Refused(body.error || "That can't be reached right now. Try again in a moment.", res.status);
+  return body as T;
+}
+
+/** The signed-in person's token, for uploads that report their progress. */
+export async function accountToken(): Promise<string> {
+  const token = (await (await connect())?.auth.getSession())?.data.session?.access_token;
+  if (!token) throw new Error("Sign in first.");
+  return token;
 }
 
 /** Save a new name and avatar. Every open tab follows. */

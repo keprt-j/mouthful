@@ -2,6 +2,7 @@ import { isValidClip } from "./room";
 import type { Clip } from "./types";
 
 const YOUTUBE = /^youtube:[A-Za-z0-9_-]{11}$/;
+const LISTING = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const STARTER = /^\/clips\/([A-Za-z0-9._-]+)\/video\.mp4$/;
 
 /**
@@ -29,6 +30,7 @@ export function scriptOf(from: Clip, id = from?.id): Clip | null {
       ...(starter ? {} : { roomOnly: true }),
       ...(starter && typeof from.credits === "string" ? { credits: from.credits } : {}),
       ...(from.sourceStartMs ? { sourceStartMs: from.sourceStartMs } : {}),
+      ...(typeof from.workshopId === "string" && LISTING.test(from.workshopId) ? { workshopId: from.workshopId } : {}),
     };
     // A video file has no address until a Room stores it, so check it as if it had one.
     return isValidClip({ ...clip, videoUrl: clip.videoUrl || `/clips/${id}/video.mp4` }) ? clip : null;

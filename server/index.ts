@@ -16,6 +16,9 @@ import { roomForViewer } from "../src/game/view";
 import { createGuessLimit } from "../src/server/guessLimit";
 import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
 import { createSupabaseAccountStore } from "../src/server/supabaseAccounts";
+import { createSupabaseWorkshopStore, createVisitorLookup, workshopTablesExist } from "../src/server/supabaseWorkshop";
+import { createMemoryWorkshopStore, createWorkshop, MAX_LISTING_BYTES, type Visitor, type Workshop } from "../src/server/workshop";
+import { workshopRoute } from "../src/server/workshopRoutes";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
@@ -70,6 +73,78 @@ function accounts(): AccountService | null {
     accountService = url && open && secret ? createAccountService(createSupabaseAccountStore(url, secret)) : null;
   }
   return accountService;
+}
+
+let workshop: Promise<Workshop | null> | null = null;
+let workshopAsked = 0;
+let visitorFor: ((token: string) => Promise<Visitor | null>) | null = null;
+/** Null until the Workshop's tables exist. A development server holds it in memory meanwhile, so it can be tried. */
+function openWorkshop(): Promise<Workshop | null> {
+  const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: secret } = process.env;
+  if (!accounts() || !url || !secret) return Promise.resolve(null);
+  visitorFor ??= createVisitorLookup(url, secret);
+  // Storing videos was shelved in favor of links, so this stays off. See .scratch/workshop/implementation-notes.md.
+  const videos = process.env.WORKSHOP_VIDEOS === "on";
+  if (workshop && (workshopAsked === 0 || Date.now() - workshopAsked < 60_000)) return workshop;
+  workshopAsked = 0;
+  workshop = workshopTablesExist(url, secret).then(
+    (there) => {
+      if (there) {
+        const mb = Number(process.env.WORKSHOP_STORAGE_MB);
+        return createWorkshop(createSupabaseWorkshopStore(url, secret), { videos, ...(mb > 0 && { maxBytes: mb * 1024 * 1024 }) });
+      }
+      if (dev) return createWorkshop(createMemoryWorkshopStore(), { trial: true, videos });
+      workshopAsked = Date.now();
+      return null;
+    },
+    (err) => {
+      workshop = null;
+      throw err;
+    },
+  );
+  return workshop;
+}
+
+/** Account changes reach the Workshop too. The account change stands even if this fails. */
+async function tellWorkshop(tell: (shop: Workshop) => Promise<unknown>) {
+  try {
+    const shop = await openWorkshop();
+    if (shop) await tell(shop);
+  } catch (err) {
+    console.error("Workshop:", err instanceof Error ? err.message : err);
+  }
+}
+
+async function handleWorkshop(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  if (!/^\/api\/workshop(\/|$)/.test(url.pathname)) return false;
+  const shop = await openWorkshop();
+  if (url.pathname === "/api/workshop/open" && req.method === "GET") return json(res, 200, { open: Boolean(shop) }), true;
+  if (!shop || !visitorFor) return json(res, 503, { error: "The Workshop isn't open yet." }), true;
+  const who = await visitorFor(header(req, "authorization").replace(/^Bearer /, ""));
+  const { status, body, file } = await workshopRoute(shop, who, req.method ?? "GET", url, async () => (await readJson(req, MAX_LISTING_BYTES * 2)) ?? {}, {
+    size: Number(header(req, "content-length")) || 0,
+    read: (limit) =>
+      new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        req.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          // Keep reading past the limit without holding it, so the browser gets the answer.
+          if (size <= limit) chunks.push(chunk);
+        });
+        req.on("end", () => resolve(size > limit ? null : Buffer.concat(chunks)));
+        req.on("error", reject);
+        req.on("close", () => resolve(null));
+      }),
+  });
+  if (file && "url" in file) {
+    res.writeHead(302, { location: file.url, "cache-control": "private, max-age=600" });
+    res.end();
+  } else if (file) {
+    res.writeHead(200, { "content-type": file.type, "content-length": file.bytes.length, "x-content-type-options": "nosniff", "cache-control": "private, max-age=600" });
+    res.end(file.bytes);
+  } else json(res, status, body);
+  return true;
 }
 
 sweepOrphanMedia(service.takesDir, service.mediaDir, new Set(service.codes()));
@@ -254,7 +329,14 @@ async function handleAccounts(req: IncomingMessage, res: ServerResponse, url: UR
   }
   if (route === "PATCH /api/account") {
     const body = await readJson(req);
+    const token = header(req, "authorization").replace(/^Bearer /, "");
     const done = await people.setPersona(person.id, body.name, body.look, body.avatar);
+    if (done.ok) {
+      await tellWorkshop(async (shop) => {
+        const persona = (await visitorFor?.(token))?.persona;
+        if (persona) await shop.renamed(person.id, persona);
+      });
+    }
     return json(res, done.ok ? 200 : 400, done), true;
   }
   if (route === "GET /api/account/clips") return json(res, 200, { clips: await people.clips(person.id) }), true;
@@ -282,6 +364,7 @@ async function handleAccounts(req: IncomingMessage, res: ServerResponse, url: UR
   }
   if (route === "DELETE /api/account") {
     await people.removePerson(person.id);
+    await tellWorkshop((shop) => shop.forget(person.id));
     return json(res, 200, { ok: true }), true;
   }
   return json(res, 404, { error: "Not found" }), true;
@@ -291,7 +374,14 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   const p = url.pathname;
   if (p.startsWith("/api/") || p.startsWith("/media/")) {
     if (!originOk(req)) return json(res, 403, { error: "Origin is not allowed." }), true;
-    if (p.startsWith("/api/") && rateLimited(req)) return json(res, 429, { error: "Too many requests." }), true;
+    if (p.startsWith("/api/") && !/^\/api\/workshop\/[^/]+\/files\/poster$/.test(p) && rateLimited(req)) return json(res, 429, { error: "Too many requests." }), true;
+  }
+
+  try {
+    if (await handleWorkshop(req, res, url)) return true;
+  } catch (err) {
+    console.error("Workshop:", err instanceof Error ? err.message : err);
+    return json(res, 502, { error: "The Workshop can't be reached right now. Try again in a moment." }), true;
   }
 
   try {

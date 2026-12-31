@@ -1,3 +1,4 @@
+import { scriptOf } from "../game/script";
 import type { Clip } from "../game/types";
 import { accountFetch, accountReady } from "./account";
 import { createIndexedDbClipLibrary, type ClipLibrary, type StoredClip } from "./clipLibrary";
@@ -13,6 +14,14 @@ export interface AccountClips {
 export interface PendingDeletes {
   get(): string[];
   set(ids: string[]): void;
+}
+
+/** What makes two Clips the same one, whatever ids they were saved under. */
+function contentOf(clip: Clip): string | null {
+  const s = scriptOf(clip, "same");
+  if (!s) return null;
+  const role = (id: string) => s.roles.findIndex((r) => r.id === id);
+  return JSON.stringify([s.title, s.durationMs, s.videoUrl, s.sourceStartMs ?? 0, s.workshopId ?? "", s.roles.map((r) => [r.name, r.color, r.portrait ?? ""]), s.lines.map((l) => [role(l.roleId), l.startMs, l.endMs, l.text])]);
 }
 
 /**
@@ -44,11 +53,14 @@ export function createMyClips(local: ClipLibrary, account: AccountClips | null, 
         if (deleted && !entry.video) await local.remove(entry.clip.id);
         else shown.push(entry);
       }
-      const unsent = here.filter((entry) => !there.has(entry.clip.id)).map((entry) => entry.clip);
-      if (unsent.length) await account.save(unsent);
       const ids = new Set(here.map((entry) => entry.clip.id));
+      // The same Clip saved separately on two devices has two ids. The account keeps one, and each device shows its own.
+      const elsewhere = new Set([...there].flatMap(([id, clip]) => (clip && !ids.has(id) ? (contentOf(clip) ?? []) : [])));
+      const unsent = here.filter((entry) => !there.has(entry.clip.id) && !elsewhere.has(contentOf(entry.clip) ?? "")).map((entry) => entry.clip);
+      if (unsent.length) await account.save(unsent);
+      const twins = new Set(here.flatMap((entry) => (there.has(entry.clip.id) ? [] : (contentOf(entry.clip) ?? []))));
       for (const [id, clip] of there) {
-        if (clip && !ids.has(id)) shown.push(isYoutubeClipUrl(clip.videoUrl) ? { clip } : { clip, elsewhere: true });
+        if (clip && !ids.has(id) && !twins.has(contentOf(clip) ?? "")) shown.push(isYoutubeClipUrl(clip.videoUrl) ? { clip } : { clip, elsewhere: true });
       }
       return shown;
     },

@@ -22,8 +22,10 @@ export default function PrivacyPage() {
         <p>You never need an account to play. If you sign in with Google or Discord, they share your name, email address and profile picture with us. We show none of those to anyone else, and you pick the name and avatar your account uses. Accounts are stored with Supabase. An account holds the scripts of your Clips and the Dubs you keep. It never holds your video files. There are no ads on the site.</p>
         <h2>Kept Dubs and your voice</h2>
         <p>Anyone in a Room who is signed in can keep its last Dub. That stores the recordings and names of everyone who voiced it, and only the people who kept it can open it. If your voice is in one, you can remove it from the <a href="/account">account page</a>, without signing in, in the browser you recorded with. Clearing that browser's data loses this option.</p>
+        <h2>The Workshop</h2>
+        <p>A Clip you publish is public, along with the name and avatar you picked for your account. Browsing the Workshop loads preview pictures from YouTube. If you report a Clip, we store the report with your account. Reviewers see the report, and the Clip's maker never sees who sent it.</p>
         <h2>Deleting</h2>
-        <p>Deleting a Dub removes the recordings once nobody else has kept it. Deleting your account, from the menu on the account page, removes your scripts and the Dubs only you kept.</p>
+        <p>Deleting a Dub removes the recordings once nobody else has kept it. Deleting your account, from the menu on the account page, removes your scripts, the Clips you published, the reports you sent, and the Dubs only you kept. Copies other people added from the Workshop stay with them.</p>
         <p>
           <a href="/rules">Rules</a>
         </p>

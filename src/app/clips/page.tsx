@@ -1,12 +1,17 @@
 "use client";
 
-import { ArrowDownTrayIcon, ArrowLeftIcon, PencilSquareIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/solid";
+import { ArrowDownTrayIcon, ArrowLeftIcon, ArrowUpTrayIcon, PencilSquareIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { useEffect, useState } from "react";
 import { AccountLink } from "@/components/AccountLink";
 import { ClipEditor } from "@/components/ClipEditor";
 import { ClipSkeleton, ClipWheel } from "@/components/ClipWheel";
 import { Slide } from "@/components/RoomParts";
+import { PublishSheet } from "@/components/Workshop";
+import { WorkshopLink } from "@/components/WorkshopLink";
 import { Button } from "@/components/ui/Button";
+import type { Clip } from "@/game/types";
+import { useMyWorkshop } from "@/lib/useWorkshop";
+import { isYoutubeClipUrl } from "@/lib/youtubeClip";
 import { IconButton } from "@/components/ui/Tip";
 import { useToasts } from "@/components/ui/Toasts";
 import { downloadClip, fileSize } from "@/lib/clipFile";
@@ -18,6 +23,10 @@ export default function ClipsPage() {
   const { toast } = useToasts();
   /** A saved Clip to edit, or "new" to make one. */
   const [editing, setEditing] = useState<StoredClip | "new" | "add" | null>(null);
+  const { published, refresh: refreshPublished } = useMyWorkshop();
+  const [publishing, setPublishing] = useState<Clip | null>(null);
+  const isOut = (id: string) => Boolean(published?.listings.some((l) => l.sourceId === id));
+  const noteFor = (clip: Clip) => (clip.workshopId ? ", from the Workshop" : isOut(clip.id) ? ", published" : "");
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has("new")) setEditing("new");
@@ -57,11 +66,14 @@ export default function ClipsPage() {
         </span>
         <AccountLink />
       </header>
+      <div className="split clips-intro">
       <p className="muted">
         {signedIn
           ? "Scripts are saved to your account. Videos stay in the browser they were added in, so download any video Clip you want to keep."
           : "Saved in this browser, and ready in every Room you join from it. Clearing its data deletes them, so download any Clip you want to keep."}
       </p>
+      <WorkshopLink />
+      </div>
       {offline && <p className="muted">Your account can't be reached right now, so these are only the Clips in this browser.</p>}
       {!loaded && (
         <ClipSkeleton label="Loading your Clips" />
@@ -78,7 +90,7 @@ export default function ClipsPage() {
           items={mine.map((entry) => ({
             clip: entry.clip,
             video: entry.video,
-            note: entry.elsewhere ? "Video on another device" : `${entry.clip.lines.length} ${entry.clip.lines.length === 1 ? "line" : "lines"}${entry.video ? `, ${fileSize(entry.video.size + (entry.stem?.size ?? 0))}` : ""}`,
+            note: entry.elsewhere ? "Video on another device" : `${entry.clip.lines.length} ${entry.clip.lines.length === 1 ? "line" : "lines"}${entry.video ? `, ${fileSize(entry.video.size + (entry.stem?.size ?? 0))}` : ""}${noteFor(entry.clip)}`,
           }))}
           actions={(item) => {
             const entry = mine.find((saved) => saved.clip.id === item.clip.id);
@@ -91,6 +103,9 @@ export default function ClipsPage() {
                   icon={ArrowDownTrayIcon}
                   onClick={() => void downloadClip(entry)}
                 />}
+                {published && !published.blocked && isYoutubeClipUrl(entry.clip.videoUrl) && !entry.clip.workshopId && !isOut(entry.clip.id) && (
+                  <IconButton label={`Publish ${entry.clip.title} to the Workshop`} icon={ArrowUpTrayIcon} onClick={() => setPublishing(entry.clip)} />
+                )}
                 <IconButton
                   label={`Delete ${entry.clip.title}`}
                   icon={TrashIcon}
@@ -104,6 +119,16 @@ export default function ClipsPage() {
           }}
         />
       )}
+      <PublishSheet
+        open={Boolean(publishing)}
+        choices={publishing ? [publishing] : []}
+        onClose={() => setPublishing(null)}
+        onPublished={(l) => {
+          setPublishing(null);
+          void refreshPublished();
+          toast({ text: `“${l.clip.title}” is in the Workshop`, tone: "good", ms: 7000, action: { label: "See it", run: () => (location.href = `/workshop?clip=${l.id}`) } });
+        }}
+      />
     </main>
   );
 }

@@ -60,6 +60,8 @@ interface Draft {
   id: string;
   /** The saved Clip this is an edit of. */
   replaces: string | null;
+  /** Carried through every edit: the Workshop listing it came from. */
+  origin?: Pick<Clip, "workshopId">;
   kind: "pick" | "file" | "link";
   file: File | null;
   youtubeUrl: string | null;
@@ -103,6 +105,7 @@ function draftFrom({ clip, video, stem }: StoredClip, replaces: string | null): 
   return {
     ...blankDraft(),
     replaces,
+    origin: { ...(clip.workshopId && { workshopId: clip.workshopId }) },
     kind: link ? "link" : "file",
     file: video ? new File([video], clip.title, { type: video.type }) : null,
     youtubeUrl: link ? clip.videoUrl : null,
@@ -137,6 +140,7 @@ export function ClipEditor({
   const { mine } = useMyClips();
   const [clipId, setClipId] = useState(draft.id);
   const [replaces, setReplaces] = useState(draft.replaces);
+  const [origin, setOrigin] = useState(draft.origin);
   const [keepCopy, setKeepCopy] = useState(true);
   const [kind, setKind] = useState(draft.kind);
   const [file, setFile] = useState<File | null>(draft.file);
@@ -601,6 +605,7 @@ export function ClipEditor({
         roles: (kind === "link" ? roles.map(({ portrait: _p, ...role }) => role) : roles).map((r, i) => ({ ...r, name: r.name.trim() || `Role ${i + 1}` })),
         lines: shown.map((l) => ({ ...l, text: l.text.trim() })),
         roomOnly: true,
+        ...origin,
         ...(kind === "link" && pieces[0].startMs > 0 ? { sourceStartMs: pieces[0].startMs } : {}),
       };
       let entry: StoredClip = { clip };
@@ -646,7 +651,7 @@ export function ClipEditor({
     window.setTimeout(onClose, 700);
   }
 
-  const now = (): Draft => ({ id: clipId, replaces, kind, file, youtubeUrl, title, stem, history });
+  const now = (): Draft => ({ id: clipId, replaces, origin, kind, file, youtubeUrl, title, stem, history });
 
   function back() {
     if (kind === "pick") kept.delete(NEW);
@@ -657,6 +662,7 @@ export function ClipEditor({
   function load(next: Draft) {
     setClipId(next.id);
     setReplaces(next.replaces);
+    setOrigin(next.origin);
     setKind(next.kind);
     setFile(next.file);
     setYoutubeUrl(next.youtubeUrl);

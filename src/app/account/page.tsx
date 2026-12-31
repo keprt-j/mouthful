@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftIcon, ArrowRightStartOnRectangleIcon, ChevronRightIcon, FilmIcon, PencilIcon, TrashIcon } from "@heroicons/react/24/solid";
+import { ArrowLeftIcon, ArrowRightStartOnRectangleIcon, ChevronRightIcon, FilmIcon, GlobeAltIcon, PencilIcon, TrashIcon } from "@heroicons/react/24/solid";
 import { IconBrandDiscordFilled, IconBrandGoogleFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -20,6 +20,7 @@ import { accountFetch, deleteAccount, forgetVoice, lastService, myVoices, savePe
 import { NAME_MAX, tidyName, type Persona } from "@/lib/accountName";
 import { lastName } from "@/lib/mediaSession";
 import { useMyClips } from "@/lib/useClips";
+import { useMyWorkshop } from "@/lib/useWorkshop";
 
 type SignedIn = Extract<Account, { state: "in" }>;
 
@@ -82,6 +83,7 @@ export default function AccountPage() {
         <>
           <Profile account={account} fresh={fresh} />
           <SavedClips />
+          <PublishedClips />
           <Dubs />
         </>
       )}
@@ -302,7 +304,7 @@ function DeleteAccount({ open, name, onClose }: { open: boolean; name: string; o
         </ActionButton>
       }
     >
-      <p>Your saved Clip scripts go, and so do your Dubs, unless somebody else kept them too. This can't be undone.</p>
+      <p>Your saved Clip scripts and anything you published to the Workshop go, and so do your Dubs, unless somebody else kept them too. This can't be undone.</p>
       <p className="muted">Clips in this browser stay here.</p>
       <ConfirmField word={name} verb="delete it" value={typed} onChange={setTyped} matches={matches} />
     </Sheet>
@@ -326,6 +328,22 @@ function SavedClips() {
       <span className="grow">
         <b>My Clips</b>
         <small className="muted">{note}</small>
+      </span>
+      <ChevronRightIcon className="icon-s row-link-go" aria-hidden="true" />
+    </a>
+  );
+}
+
+function PublishedClips() {
+  const { published } = useMyWorkshop();
+  if (!published) return null;
+  const n = published.listings.length;
+  return (
+    <a className="panel row-link" href={n ? "/workshop?mine" : "/workshop"}>
+      <GlobeAltIcon className="icon-m" aria-hidden="true" />
+      <span className="grow">
+        <b>Workshop</b>
+        <small className="muted">{n ? `${n} published by you` : "Find Clips other players made, or publish your own"}</small>
       </span>
       <ChevronRightIcon className="icon-s row-link-go" aria-hidden="true" />
     </a>

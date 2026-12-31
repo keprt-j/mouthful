@@ -62,7 +62,7 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 - **Pasting a link again:** if My Clips already has a Clip from that video, offer Use it (in a Room), Edit it, or Start fresh.
 - **In this Room:** Clips submitted to the Room. Several can wait; the Host begins one. The Room's copy is deleted when the Room ends.
 - **When a YouTube video is gone:** say so on the Clip and refuse to submit it. The Script stays saved.
-- **Shelf names:** Starter Set, My Clips, In this Room, and later Workshop. The same names on every screen.
+- **Shelf names:** Starter Set, My Clips, In this Room, and Workshop. The same names on every screen.
 - **Clip editor (in the browser):**
   - Load a video file, a downloaded Clip or a YouTube link.
   - Cut and trim the video on a timeline with a picture track, a sound track, and one lane of lines per Role. Cuts close the gap. Footage can be brought back by dragging an edge out.
@@ -78,7 +78,7 @@ Any Player can cancel a Dub and return to waiting. The Host can close the Room. 
 
 1. Public Rooms: a Room list, quick play, and moderation (kick, ban, mute, report).
 2. Accounts: Scripts on every device and Kept Dubs (ADR 0008).
-3. Packs and the Workshop, for people with an Account. Players press Add to My Clips. YouTube Clips are ready to play, because only the Script is stored. Video file Clips show their size and download from wherever their maker keeps them. First features: search and filters, a required language and age rating, upvotes, reports, versions, and a check that YouTube videos still play.
+3. Workshop: YouTube Clips with search, a language filter, a required language, and reports (ADR 0009). Later: Packs, upvotes, versions, and Video file Clips that show their size and download from wherever their maker keeps them.
 3. Streamer features: Twitch voting and viewer participation.
 4. Interface translations.
 

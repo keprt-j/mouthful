@@ -38,6 +38,10 @@ Phones on the same Wi-Fi can reach the dev server at `http://<your-computer's-LA
 - With the volume attached, a deploy keeps open Rooms. Players reconnect on their own. Without the volume, a deploy still ends every open Room.
 - Railway provides HTTPS, which phones need for the microphone.
 
+## Workshop
+
+Run `supabase/migrations/20261230100000_workshop.sql` in Supabase's SQL editor. Until then a production server keeps the Workshop closed, and `npm run dev` holds it in memory. It takes YouTube Clips only. Leave `WORKSHOP_VIDEOS` unset: it turns on storing videos ourselves, which was shelved in favor of links. To let someone review reports, set `workshop_reviewer` to `true` in that user's `app_metadata`.
+
 ## Project layout
 
 - `src/game/` holds the Room rules as a pure reducer, plus Clip types and the subtitle parser.

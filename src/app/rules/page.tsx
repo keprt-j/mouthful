@@ -20,6 +20,9 @@ export default function RulesPage() {
         <p>A Dub you download or keep contains the other Players' voices. Ask them before you share it. Do it before the Room closes, because it cannot be made again after that. Anyone can take their voice out of a kept Dub, but not out of a video that was already downloaded.</p>
         <h2>Leaving and being removed</h2>
         <p>Leaving does not close the Room. The Host can remove a Player, and that Player cannot rejoin that Room.</p>
+        <h2>The Workshop</h2>
+        <p>Anyone can see a Clip you publish and add their own copy. Publish only scripts you made. Sexual content, graphic violence, hate, harassment and spam are not allowed.</p>
+        <p>If a Clip breaks these rules, open it and press Report. A Clip reported by three players is hidden until we review it. We can take Clips down and stop an account from publishing.</p>
         <h2>Report a problem</h2>
         <p>
           Open an issue on{" "}

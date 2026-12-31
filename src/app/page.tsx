@@ -9,6 +9,7 @@ import { ActionButton, Button } from "@/components/ui/Button";
 import { CodeInput } from "@/components/ui/bits";
 import { useToasts } from "@/components/ui/Toasts";
 import { Wordmark } from "@/components/Wordmark";
+import { WorkshopLink } from "@/components/WorkshopLink";
 import { useAccount } from "@/lib/account";
 import { lastName, rememberName } from "@/lib/mediaSession";
 import { openRoom } from "@/lib/openRoom";
@@ -41,6 +42,7 @@ export default function Home() {
   return (
     <main className="home">
       <nav className="home-nav" aria-label="Your things">
+        <WorkshopLink />
         <a className="quiet-link" href="/clips">
           <FilmIcon className="icon-s" aria-hidden="true" />
           My Clips

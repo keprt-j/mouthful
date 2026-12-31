@@ -83,6 +83,18 @@ describe("My Clips when signed in", () => {
     expect(await titles(device(account))).toEqual(["new"]);
   });
 
+  test("the same Clip saved separately on two devices is only in the account once", async () => {
+    const { account, rows } = fakeAccount();
+    await device(account, [file("one")]).list();
+    const other = device(account, [file("two")]);
+    expect(await titles(other)).toEqual(["two"]);
+    expect([...rows.keys()]).toEqual(["one"]);
+    const edited = file("three");
+    edited.clip.title = "Another cut";
+    await device(account, [edited]).list();
+    expect([...rows.keys()]).toEqual(["one", "three"]);
+  });
+
   test("a Clip saved while offline is kept here and sent next time", async () => {
     const { account, state } = fakeAccount();
     const phone = device(account);

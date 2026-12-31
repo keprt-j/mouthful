@@ -40,6 +40,8 @@ export interface Clip {
   credits?: string;
   license?: string;
   ageRating?: "all" | "16+";
+  /** The Workshop listing this is a copy of. */
+  workshopId?: string;
 }
 
 export interface Player {
