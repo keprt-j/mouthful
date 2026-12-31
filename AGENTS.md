@@ -2,6 +2,10 @@
 
 A free browser party game: friends dub a muted scene with their own voices, then watch the result together.
 
+## Free always
+
+Hosting, accounts, and the Workshop stay on plans that cost $0. Do not add a paid plan, a custom domain that needs a paid host, or a service that bills when a free quota runs out. See `docs/adr/0009-free-always.md`.
+
 ## Agent skills
 
 ### Issue tracker
