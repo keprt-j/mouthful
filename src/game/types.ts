@@ -39,7 +39,7 @@ export interface Clip {
   sourceStartMs?: number;
   credits?: string;
   license?: string;
-  ageRating?: "all" | "16+";
+  ageRating?: "all" | "16+" | "18+";
 }
 
 export interface Player {

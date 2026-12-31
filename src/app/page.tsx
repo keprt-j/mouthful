@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, FilmIcon, PlusIcon } from "@heroicons/react/24/solid";
+import { ArrowRightIcon, FilmIcon, PlusIcon, RectangleStackIcon } from "@heroicons/react/24/solid";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AccountLink } from "@/components/AccountLink";
@@ -44,6 +44,10 @@ export default function Home() {
         <a className="quiet-link" href="/clips">
           <FilmIcon className="icon-s" aria-hidden="true" />
           My Clips
+        </a>
+        <a className="quiet-link" href="/workshop">
+          <RectangleStackIcon className="icon-s" aria-hidden="true" />
+          Workshop
         </a>
         <AccountLink />
       </nav>

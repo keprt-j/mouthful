@@ -140,10 +140,13 @@ export function Timeline({
         if (at < el.scrollLeft || at > el.scrollLeft + width - 24) el.scrollLeft = Math.max(0, at - 60);
       }
       last = now;
-      id = requestAnimationFrame(tick);
+      id = clock.playing() || f.markStart !== null ? requestAnimationFrame(tick) : (window.setTimeout(tick, 120) as unknown as number);
     };
     id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
+    return () => {
+      cancelAnimationFrame(id);
+      window.clearTimeout(id);
+    };
   }, [clock]);
 
   // Zoom around a fixed moment, so what you were looking at stays put.

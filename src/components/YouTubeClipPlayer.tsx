@@ -304,13 +304,15 @@ export const YouTubeClipPlayer = forwardRef<YouTubeClipPlayerHandle, Props>(func
         p.pauseVideo();
         onEndedRef.current?.();
       }
-      poll = requestAnimationFrame(tick);
+      const active = !document.hidden && p && (playing(p) || sampleEndMs.current != null);
+      poll = active ? requestAnimationFrame(tick) : (window.setTimeout(tick, 200) as unknown as number);
     };
     poll = requestAnimationFrame(tick);
 
     return () => {
       gone = true;
       cancelAnimationFrame(poll);
+      window.clearTimeout(poll);
       try {
         created?.destroy();
       } catch {

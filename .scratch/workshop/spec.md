@@ -1,23 +1,22 @@
-# Workshop (draft)
+# Workshop
 
-Status: needs-info
+Status: ready-for-human
 
-Starts once Accounts work on the live site. From the design plan and ADR 0004.
+From the design plan and ADR 0004. Mouthful still does not host video.
 
-## First version
+## What it does
 
-- Browse and search Clips other people published. Anyone can browse and add to My Clips. Publishing needs an Account.
+- Browse and search Clips other people published. Anyone can browse and add to My Clips. Publishing needs an Account with a picked name.
 - Publish a YouTube Clip from My Clips: its Script, a language and an age rating.
-- Report a Clip. Remove your own.
-- A Clip whose YouTube video is gone says so.
+- Publish a Video file Clip with its size and an https link to wherever the maker keeps the Clip file.
+- Packs: several of the publisher's Clips together.
+- Report a Clip. Three different reports hide it from browse. The publisher can still see it and remove it.
+- Remove your own Clip or Pack.
+- A Clip whose YouTube video is gone says so, and cannot be published or added.
+- Upvotes, versions, and filters for language, age rating, kind, Roles, and length.
+- 18+ stays hidden until someone asks to see it.
 
-## After that
+## Decisions
 
-- Packs: several Clips published together.
-- Video file Clips, listed with their size and a link to wherever their maker keeps the Clip file.
-- Upvotes and versions.
-
-## Open questions
-
-- Who reviews reports, and does a reported Clip hide by itself after enough of them?
-- What name is shown on a published Clip? Google gives a real name, which people may not want public.
+- The name on a published Clip is the Account name the person picked, never the one Google or Discord gave.
+- There is no review queue yet. Enough reports hide the listing.

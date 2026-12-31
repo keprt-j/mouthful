@@ -1,6 +1,6 @@
 /** Accounts kept in Supabase. The secret key skips Row Level Security, so this must only ever run on the server. */
 import { createClient } from "@supabase/supabase-js";
-import { accountName } from "../lib/accountName";
+import { accountName, personaOf } from "../lib/accountName";
 import type { AccountClip, AccountStore, SavedDub } from "./accounts";
 
 const BUCKET = "dub-takes";
@@ -29,7 +29,7 @@ export function createSupabaseAccountStore(url: string, secretKey: string): Acco
     async person(token) {
       const { data, error } = await db.auth.getUser(token);
       if (error || !data.user) return null;
-      return { id: data.user.id, name: accountName(data.user) };
+      return { id: data.user.id, name: accountName(data.user), picked: Boolean(personaOf(data.user)) };
     },
     async setPersona(id, persona) {
       // app_metadata, because the person's own token can write user_metadata and every sign-in overwrites it.

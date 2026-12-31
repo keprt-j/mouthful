@@ -19,6 +19,8 @@ export const MAX_DUB_BYTES = 8 * 1024 * 1024;
 export interface Person {
   id: string;
   name: string;
+  /** False until they pick a name here, so a published Clip never shows the name Google or Discord gave. */
+  picked?: boolean;
 }
 
 export interface AccountClip {

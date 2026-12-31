@@ -13,9 +13,12 @@ import { WebSocketServer, WebSocket } from "ws";
 import { createAccountService, MAX_SCRIPT_BYTES, type AccountService, type Person } from "../src/server/accounts";
 import { parseAction } from "../src/server/actions";
 import { roomForViewer } from "../src/game/view";
+import { createFileWorkshopStore } from "../src/server/fileWorkshop";
 import { createGuessLimit } from "../src/server/guessLimit";
 import { createRoomService, MAX_TAKE_BYTES, sweepOrphanMedia } from "../src/server/live";
 import { createSupabaseAccountStore } from "../src/server/supabaseAccounts";
+import { createSupabaseWorkshopStore } from "../src/server/supabaseWorkshop";
+import { createWorkshopService, type WorkshopService } from "../src/server/workshop";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
@@ -70,6 +73,17 @@ function accounts(): AccountService | null {
     accountService = url && open && secret ? createAccountService(createSupabaseAccountStore(url, secret)) : null;
   }
   return accountService;
+}
+
+let workshopService: WorkshopService | undefined;
+/** Supabase when accounts are on, otherwise a file on this machine so a local server can still list Clips. */
+function workshop(): WorkshopService {
+  if (!workshopService) {
+    const { SUPABASE_URL: url, SUPABASE_SECRET_KEY: secret } = process.env;
+    const store = url && secret ? createSupabaseWorkshopStore(url, secret) : createFileWorkshopStore(path.join(DATA, "workshop.json"));
+    workshopService = createWorkshopService(store);
+  }
+  return workshopService;
 }
 
 sweepOrphanMedia(service.takesDir, service.mediaDir, new Set(service.codes()));
@@ -287,6 +301,85 @@ async function handleAccounts(req: IncomingMessage, res: ServerResponse, url: UR
   return json(res, 404, { error: "Not found" }), true;
 }
 
+const listingId = (id: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+
+/** Browse is open. Publishing, removing, and packing need an Account. Reports and upvotes use a visitor key. */
+async function handleWorkshop(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const p = url.pathname;
+  if (!p.startsWith("/api/workshop")) return false;
+  const shop = workshop();
+  const people = accounts();
+  const token = header(req, "authorization").replace(/^Bearer /, "");
+  const person: Person | null = people && token ? await people.person(token) : null;
+  const visitor = header(req, "x-visitor") || url.searchParams.get("visitor") || "";
+  const voter = person?.id || visitor;
+
+  if (p === "/api/workshop" && req.method === "GET") {
+    const q = Object.fromEntries(url.searchParams);
+    return json(res, 200, {
+      listings: await shop.browse({ ...q, mature: q.mature === "1" || q.age === "18+", owner: person?.id }),
+      packs: await shop.packs({ ...q, mature: q.mature === "1" || q.age === "18+", owner: person?.id }),
+    }), true;
+  }
+  if (p === "/api/workshop/mine" && req.method === "GET") {
+    if (!person) return json(res, 401, { error: "Sign in again." }), true;
+    return json(res, 200, { listings: await shop.mine(person.id) }), true;
+  }
+  if (p === "/api/workshop/publish" && req.method === "POST") {
+    if (!people) return json(res, 503, { error: "Publishing needs an Account, and accounts aren't set up on this server." }), true;
+    if (!person) return json(res, 401, { error: "Sign in to publish." }), true;
+    const body = await readJson(req, 4 * MAX_SCRIPT_BYTES);
+    const done = await shop.publish(person, body);
+    return json(res, done.ok ? 200 : 400, done), true;
+  }
+  if (p === "/api/workshop/packs" && req.method === "POST") {
+    if (!people) return json(res, 503, { error: "Publishing needs an Account, and accounts aren't set up on this server." }), true;
+    if (!person) return json(res, 401, { error: "Sign in to publish." }), true;
+    const body = await readJson(req, 16 * 1024);
+    const done = await shop.publishPack(person, body);
+    return json(res, done.ok ? 200 : 400, done), true;
+  }
+
+  const pack = /^\/api\/workshop\/packs\/([^/]+)$/.exec(p);
+  if (pack && listingId(pack[1])) {
+    if (req.method === "GET") {
+      const found = await shop.openPack(pack[1], person?.id);
+      return json(res, found ? 200 : 404, found ?? { error: "That Pack isn't in the Workshop." }), true;
+    }
+    if (req.method === "DELETE") {
+      if (!person) return json(res, 401, { error: "Sign in again." }), true;
+      const done = await shop.unpublishPack(person.id, pack[1]);
+      return json(res, done.ok ? 200 : 403, done), true;
+    }
+  }
+
+  const one = /^\/api\/workshop\/([^/]+)(?:\/(report|upvote))?$/.exec(p);
+  if (one && listingId(one[1])) {
+    if (!one[2] && req.method === "GET") {
+      const listing = await shop.open(one[1], person?.id);
+      return json(res, listing ? 200 : 404, listing ?? { error: "That Clip isn't in the Workshop." }), true;
+    }
+    if (!one[2] && req.method === "DELETE") {
+      if (!person) return json(res, 401, { error: "Sign in again." }), true;
+      const done = await shop.unpublish(person.id, one[1]);
+      return json(res, done.ok ? 200 : 403, done), true;
+    }
+    if (one[2] === "report" && req.method === "POST") {
+      const body = await readJson(req);
+      const reporter = person?.id || (typeof body.visitor === "string" ? body.visitor : visitor);
+      const done = await shop.report(one[1], reporter, body.reason);
+      return json(res, done.ok ? 200 : 400, done), true;
+    }
+    if (one[2] === "upvote" && req.method === "POST") {
+      const body = await readJson(req);
+      const who = person?.id || (typeof body.visitor === "string" ? body.visitor : voter);
+      const done = await shop.upvote(one[1], who);
+      return json(res, done.ok ? 200 : 400, done), true;
+    }
+  }
+  return json(res, 404, { error: "Not found" }), true;
+}
+
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const p = url.pathname;
   if (p.startsWith("/api/") || p.startsWith("/media/")) {
@@ -299,6 +392,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
   } catch (err) {
     console.error("Accounts:", err instanceof Error ? err.message : err);
     return json(res, 502, { error: "Your account can't be reached right now. Try again in a moment." }), true;
+  }
+
+  try {
+    if (await handleWorkshop(req, res, url)) return true;
+  } catch (err) {
+    console.error("Workshop:", err instanceof Error ? err.message : err);
+    return json(res, 502, { error: "The Workshop can't be reached right now. Try again in a moment." }), true;
   }
 
   if (p === "/api/rooms" && req.method === "POST") {
